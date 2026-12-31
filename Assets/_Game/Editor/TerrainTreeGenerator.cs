@@ -133,6 +133,11 @@ namespace OpenWorldCar.EditorTools
             var noiseOff = new Vector2((float)(rng.NextDouble() * 2000.0 + 100.0), (float)(rng.NextDouble() * 2000.0 + 100.0));
             var noiseOff2 = new Vector2((float)(rng.NextDouble() * 2000.0 + 100.0), (float)(rng.NextDouble() * 2000.0 + 100.0));
 
+            int alphaW = td.alphamapWidth;
+            int alphaH = td.alphamapHeight;
+            int alphaLayers = td.alphamapLayers;
+            float[,,] alphamaps = alphaLayers > 1 ? td.GetAlphamaps(0, 0, alphaW, alphaH) : null;
+
             var instances = new List<TreeInstance>(1600);
             var spatial = new SpatialGrid(cellSize: 10f);
 
@@ -157,7 +162,7 @@ namespace OpenWorldCar.EditorTools
                 float wz = Lerp(-485f, 165f, (float)rng.NextDouble());
                 if (wx > -55f && wz < -120f) continue; // keep SE side for Meadow biome
 
-                if (!TrySampleValid(terrain, td, origin, size, wx, wz, out float u, out float v, out float wy, out float slope))
+                if (!TrySampleValid(terrain, td, origin, size, alphamaps, alphaW, alphaH, wx, wz, out float u, out float v, out float wy, out float slope))
                     continue;
                 if (wy >= 58f) continue;
 
@@ -193,7 +198,7 @@ namespace OpenWorldCar.EditorTools
                 float wx = Lerp(-485f, 485f, (float)rng.NextDouble());
                 float wz = Lerp(-100f, 485f, (float)rng.NextDouble());
 
-                if (!TrySampleValid(terrain, td, origin, size, wx, wz, out float u, out float v, out float wy, out float slope))
+                if (!TrySampleValid(terrain, td, origin, size, alphamaps, alphaW, alphaH, wx, wz, out float u, out float v, out float wy, out float slope))
                     continue;
 
                 bool inFoothills = (wz > 120f && wy <= 90f) || (wy >= 35f && wy <= 90f && wz > -60f);
@@ -231,7 +236,7 @@ namespace OpenWorldCar.EditorTools
                 float wx = Lerp(-40f, 485f, (float)rng.NextDouble());
                 float wz = Lerp(-485f, 190f, (float)rng.NextDouble());
 
-                if (!TrySampleValid(terrain, td, origin, size, wx, wz, out float u, out float v, out float wy, out float slope))
+                if (!TrySampleValid(terrain, td, origin, size, alphamaps, alphaW, alphaH, wx, wz, out float u, out float v, out float wy, out float slope))
                     continue;
                 if (wy > 42f) continue;
 
@@ -303,6 +308,7 @@ namespace OpenWorldCar.EditorTools
 
         static bool TrySampleValid(
             Terrain terrain, TerrainData td, Vector3 origin, Vector3 size,
+            float[,,] alphamaps, int alphaW, int alphaH,
             float wx, float wz, out float u, out float v, out float wy, out float slope)
         {
             u = (wx - origin.x) / size.x;
@@ -322,8 +328,14 @@ namespace OpenWorldCar.EditorTools
 
             wy = terrain.SampleHeight(new Vector3(wx, 0f, wz)) + origin.y;
 
-            // Global exclusion: riverbed
-            if (wy < 17.8f) return false;
+            // Global exclusion: riverbed & open sandy channel (worldY < 19.5 m or Layer_Sand weight > 0.35)
+            if (wy < 19.5f) return false;
+            if (alphamaps != null)
+            {
+                int ax = Mathf.Clamp(Mathf.FloorToInt(u * alphaW), 0, alphaW - 1);
+                int az = Mathf.Clamp(Mathf.FloorToInt(v * alphaH), 0, alphaH - 1);
+                if (alphamaps[az, ax, 1] > 0.35f) return false;
+            }
 
             // Global exclusion: sheer cliffs
             slope = td.GetSteepness(u, v);
