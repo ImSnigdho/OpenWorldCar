@@ -28,10 +28,10 @@ namespace OpenWorldCar.EditorTools
         // 18 verified URP-only tree prototypes (GPU instancing enabled)
         public static PrototypeSpec[] GetSpecs() => new[]
         {
-            // 0..2: Coconut Palms (LOD) — native 12.6–19.6 m
-            new PrototypeSpec { Path = "Assets/Coconut Palm Tree Pack/Prefabs/LODs/Coconut_Palm_Tree01_LOD.prefab", MinScale = 0.65f, MaxScale = 0.90f, YOffsetMeters = -0.25f, BendFactor = 0.25f },
-            new PrototypeSpec { Path = "Assets/Coconut Palm Tree Pack/Prefabs/LODs/Coconut_Palm_Tree04_LOD.prefab", MinScale = 0.85f, MaxScale = 1.15f, YOffsetMeters = -0.25f, BendFactor = 0.25f },
-            new PrototypeSpec { Path = "Assets/Coconut Palm Tree Pack/Prefabs/LODs/Coconut_Palm_Tree07_LOD.prefab", MinScale = 0.85f, MaxScale = 1.15f, YOffsetMeters = -0.25f, BendFactor = 0.25f },
+            // 0..2: Coconut Palms (LOD) — native 12.6–19.6 m, varied canopy heights (0.65–1.30x)
+            new PrototypeSpec { Path = "Assets/Coconut Palm Tree Pack/Prefabs/LODs/Coconut_Palm_Tree01_LOD.prefab", MinScale = 0.65f, MaxScale = 1.05f, YOffsetMeters = -0.25f, BendFactor = 0.25f },
+            new PrototypeSpec { Path = "Assets/Coconut Palm Tree Pack/Prefabs/LODs/Coconut_Palm_Tree04_LOD.prefab", MinScale = 0.80f, MaxScale = 1.30f, YOffsetMeters = -0.25f, BendFactor = 0.25f },
+            new PrototypeSpec { Path = "Assets/Coconut Palm Tree Pack/Prefabs/LODs/Coconut_Palm_Tree07_LOD.prefab", MinScale = 0.80f, MaxScale = 1.30f, YOffsetMeters = -0.25f, BendFactor = 0.25f },
 
             // 3..5: Forst Conifers [BOTD] URP — native 8.2–27.7 m
             new PrototypeSpec { Path = "Assets/Forst/Conifers [BOTD]/Render Pipeline Support/URP/Prefabs/PF Conifer Small BOTD URP.prefab",  MinScale = 0.90f, MaxScale = 1.25f, YOffsetMeters = -0.20f, BendFactor = 0.20f },
@@ -138,10 +138,10 @@ namespace OpenWorldCar.EditorTools
             int alphaLayers = td.alphamapLayers;
             float[,,] alphamaps = alphaLayers > 1 ? td.GetAlphamaps(0, 0, alphaW, alphaH) : null;
 
-            var instances = new List<TreeInstance>(1600);
+            var instances = new List<TreeInstance>(2100);
             var spatial = new SpatialGrid(cellSize: 10f);
 
-            const int targetJungle = 620;
+            const int targetJungle = 1100;
             const int targetFoothills = 440;
             const int targetMeadow = 440;
 
@@ -149,13 +149,14 @@ namespace OpenWorldCar.EditorTools
             int foothillsCount = 0;
             int meadowCount = 0;
 
-            // --- 1. West & South-West Jungle Basin (~620 trees) ---
+            // --- 1. West & South-West Jungle Basin (~1,100 trees — dense multi-layered canopy) ---
             int[] junglePalms = { 0, 1, 2 };
             int[] jungleWillows = { 14, 15 };
             int[] jungleBroadleaf = { 6, 7, 10, 11 };
+            int[] jungleConifers = { 3, 4, 12, 13 };
 
             int attempts = 0;
-            while (jungleCount < targetJungle && attempts < 45000)
+            while (jungleCount < targetJungle && attempts < 90000)
             {
                 attempts++;
                 float wx = Lerp(-485f, -35f, (float)rng.NextDouble());
@@ -166,22 +167,24 @@ namespace OpenWorldCar.EditorTools
                     continue;
                 if (wy >= 58f) continue;
 
-                // Perlin clustering for lush organic jungle pockets
-                float cluster = Mathf.PerlinNoise(wx * 0.011f + noiseOff.x, wz * 0.011f + noiseOff.y);
-                float nearRiver = (wy < 24f && wx > -160f) ? 0.25f : 0f;
-                if ((float)rng.NextDouble() > Mathf.Clamp01((cluster - 0.18f) * 1.35f + nearRiver))
+                // Perlin clustering focused through the jungle interior and around palm hills
+                float cluster = Mathf.PerlinNoise(wx * 0.012f + noiseOff.x, wz * 0.012f + noiseOff.y);
+                float hillBoost = (wx > -340f && wx < -90f && wz > -260f && wz < 110f) ? 0.22f : 0f;
+                float nearRiver = (wy < 24f && wx > -160f) ? 0.20f : 0f;
+                if ((float)rng.NextDouble() > Mathf.Clamp01((cluster - 0.12f) * 1.45f + hillBoost + nearRiver))
                     continue;
 
-                float minSpacing = 7.2f;
+                float minSpacing = 5.4f;
                 if (!spatial.TryInsert(wx, wz, minSpacing)) continue;
 
-                // Mix: Palms (~45%), Weeping Willows (~22%, extra near river), Ash/Chestnut (~33%)
+                // Multi-layered canopy mix: Palms (~42%), Weeping Willows (~18%), Ash/Chestnut (~24%), Spruce/Conifers (~16%)
                 double roll = rng.NextDouble();
                 int proto;
-                if (wy < 23f && roll < 0.40) proto = Pick(rng, jungleWillows);
-                else if (roll < 0.45) proto = Pick(rng, junglePalms);
-                else if (roll < 0.67) proto = Pick(rng, jungleWillows);
-                else proto = Pick(rng, jungleBroadleaf);
+                if (wy < 23.5f && roll < 0.35) proto = Pick(rng, jungleWillows);
+                else if (roll < 0.42) proto = Pick(rng, junglePalms);
+                else if (roll < 0.60) proto = Pick(rng, jungleWillows);
+                else if (roll < 0.84) proto = Pick(rng, jungleBroadleaf);
+                else proto = Pick(rng, jungleConifers);
 
                 instances.Add(BuildInstance(specs, proto, u, v, wy, origin.y, size.y, rng));
                 jungleCount++;
@@ -279,10 +282,11 @@ namespace OpenWorldCar.EditorTools
             td.SetTreeInstances(instances.ToArray(), false);
 
             // Mobile-friendly Terrain tree rendering settings (billboardDistance == treeDistance prevents non-SpeedTree prefabs from switching to blank billboards)
+            // Note for Mobile runtime: lower treeMaximumFullLODCount / treeDistance at runtime on low-end phones.
             terrain.treeDistance = 400f;
             terrain.treeBillboardDistance = 400f;
             terrain.treeCrossFadeLength = 15f;
-            terrain.treeMaximumFullLODCount = 1500;
+            terrain.treeMaximumFullLODCount = 2050;
 
             terrain.Flush();
             EditorUtility.SetDirty(td);
