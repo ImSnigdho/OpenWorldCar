@@ -398,6 +398,15 @@ namespace OpenWorldCar.EditorTools
             float pivotY = groundY - (spec.MinY + spec.Height * embedFrac) * sy;
             inst.transform.position = new Vector3(wx, pivotY, wz);
 
+            // Disable colliders on tiny sunken accent stones (< 0.75 m visible above ground) so cars don't snag invisible curbs
+            float visibleHeight = spec.Height * (1f - embedFrac) * sy;
+            if (visibleHeight < 0.75f)
+            {
+                foreach (var col in inst.GetComponentsInChildren<Collider>(true))
+                    col.enabled = false;
+                return;
+            }
+
             // Strip heavy MeshColliders on Pizza&Games rocks; add lightweight SphereCollider only on medium/large boulders
             if (spec.StripMeshCollider)
             {

@@ -13,13 +13,36 @@ namespace OpenWorldCar.World
     [ExecuteAlways]
     public class UnderwaterController : MonoBehaviour
     {
-        [Header("River Surface & Detection")]
+        [System.Serializable]
+        public struct WaterZone
+        {
+            public string name;
+            public Vector2 centerXZ;
+            public Vector2 halfSizeXZ;
+            public float waterY;
+            public bool enabled;
+
+            public bool ContainsXZ(Vector3 worldPos)
+            {
+                return enabled &&
+                       Mathf.Abs(worldPos.x - centerXZ.x) <= halfSizeXZ.x &&
+                       Mathf.Abs(worldPos.z - centerXZ.y) <= halfSizeXZ.y;
+            }
+        }
+
+        [Header("River, Lake & Ocean Surface Detection")]
         [SerializeField] private float waterY = 14.50f;
         [SerializeField] private float enterOffset = 0.05f;
         [SerializeField] private float exitOffset = 0.07f; // 0.12 m total hysteresis prevents surface flicker
         [SerializeField] private float channelMargin = 0.15f;
-        [Tooltip("Active water XZ bounds (Tile_1_1 RiverWater). Expand when outer river/lake/ocean water meshes are added.")]
-        [SerializeField] private Vector4 activeWaterBoundsXZ = new Vector4(-500f, 500f, -500f, 500f); // minX, maxX, minZ, maxZ
+        [Tooltip("Active 4x4 water zones (MainTerrain River, North Headwaters, Pine Lake, South Delta/Coast).")]
+        [SerializeField] private WaterZone[] waterZones = new WaterZone[]
+        {
+            new WaterZone { name = "MainTerrain River", centerXZ = new Vector2(0f, 0f),       halfSizeXZ = new Vector2(500f, 500f),  waterY = 14.50f, enabled = true },
+            new WaterZone { name = "North Headwaters",  centerXZ = new Vector2(-100f, 840f),  halfSizeXZ = new Vector2(280f, 360f),  waterY = 15.20f, enabled = true },
+            new WaterZone { name = "Pine Lake",         centerXZ = new Vector2(980f, 1020f),  halfSizeXZ = new Vector2(380f, 320f),  waterY = 18.50f, enabled = true },
+            new WaterZone { name = "South Delta Coast", centerXZ = new Vector2(500f, -1000f), halfSizeXZ = new Vector2(2020f, 510f), waterY = 14.50f, enabled = true },
+        };
 
         [Header("Underwater Fog (Scaled Darker at Evening/Night)")]
         [SerializeField] private Color daytimeUnderwaterFogColor = new Color(0.11f, 0.34f, 0.40f, 1f);
@@ -123,22 +146,46 @@ namespace OpenWorldCar.World
             }
         }
 
+        /// <summary>
+        /// Zero-GC lookup: returns true and the local water surface Y if worldPos lies over an active water body
+        /// (MainTerrain River, North Headwaters, Pine Lake, or South Delta/Coast) where terrain dips below the water surface.
+        /// </summary>
+        public bool TryGetWaterLevelAt(Vector3 worldPos, out float zoneWaterY)
+        {
+            if (waterZones != null && waterZones.Length > 0)
+            {
+                for (int i = 0; i < waterZones.Length; i++)
+                {
+                    if (!waterZones[i].ContainsXZ(worldPos)) continue;
+                    if (WorldTerrainHelper.TrySampleHeight(worldPos, out float groundY, out _) &&
+                        groundY < waterZones[i].waterY - channelMargin)
+                    {
+                        zoneWaterY = waterZones[i].waterY;
+                        return true;
+                    }
+                }
+                zoneWaterY = waterY;
+                return false;
+            }
+
+            if (WorldTerrainHelper.TrySampleHeight(worldPos, out float gy, out _) && gy < waterY - channelMargin)
+            {
+                zoneWaterY = waterY;
+                return true;
+            }
+            zoneWaterY = waterY;
+            return false;
+        }
+
         public bool IsPointInsideRiverChannel(Vector3 worldPos)
         {
-            // Prevent false underwater fog in dry outer tile basins (e.g., Pine Lake / South Delta) before water meshes exist there
-            if (worldPos.x < activeWaterBoundsXZ.x || worldPos.x > activeWaterBoundsXZ.y ||
-                worldPos.z < activeWaterBoundsXZ.z || worldPos.z > activeWaterBoundsXZ.w)
-                return false;
-
-            if (!WorldTerrainHelper.TrySampleHeight(worldPos, out float groundY, out _))
-                return false;
-            return groundY < waterY - channelMargin;
+            return TryGetWaterLevelAt(worldPos, out _);
         }
 
         private bool EvaluateCameraSubmerged(Vector3 camPos)
         {
-            if (!IsPointInsideRiverChannel(camPos)) return false;
-            float threshold = isUnderwater ? (waterY + exitOffset) : (waterY - enterOffset);
+            if (!TryGetWaterLevelAt(camPos, out float localWaterY)) return false;
+            float threshold = isUnderwater ? (localWaterY + exitOffset) : (localWaterY - enterOffset);
             return camPos.y < threshold;
         }
 

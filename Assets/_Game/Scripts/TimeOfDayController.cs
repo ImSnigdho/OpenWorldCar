@@ -106,6 +106,8 @@ namespace OpenWorldCar.World
         [SerializeField] private Material starMaterial;
         [SerializeField] private Material mistMaterial;
         [SerializeField] private Material riverMaterial;
+        [Tooltip("Additional outer-tile water materials (e.g. Mat_LakeWater, Mat_OceanWater) whose shallow/deep tints adapt with Time of Day.")]
+        [SerializeField] private Material[] extraWaterMaterials;
         [SerializeField] private VolumeProfile sourceVolumeProfile;
 
         [Header("Presets (Morning / Noon / GoldenHour / Evening / Night)")]
@@ -118,6 +120,8 @@ namespace OpenWorldCar.World
         private Material runtimeStarMat;
         private Material runtimeMistMat;
         private Material runtimeRiverMat;
+        private Color[] extraWaterBaseShallow;
+        private Color[] extraWaterBaseDeep;
         private bool runtimeCloned;
 
         // Smooth transition state (Play Mode)
@@ -162,6 +166,20 @@ namespace OpenWorldCar.World
                     if (psr != null) psr.sharedMaterial = mistMaterial;
                 }
                 if (riverRenderer != null && riverMaterial != null) riverRenderer.sharedMaterial = riverMaterial;
+
+                // Restore saved Noon baseline tints on shared outer-tile water materials
+                if (extraWaterMaterials != null && extraWaterBaseShallow != null && extraWaterBaseDeep != null)
+                {
+                    int n = Mathf.Min(extraWaterMaterials.Length, extraWaterBaseShallow.Length);
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (extraWaterMaterials[i] != null)
+                        {
+                            extraWaterMaterials[i].SetColor("_ShallowColor", extraWaterBaseShallow[i]);
+                            extraWaterMaterials[i].SetColor("_DeepColor", extraWaterBaseDeep[i]);
+                        }
+                    }
+                }
 
                 if (runtimeProfile != null) Destroy(runtimeProfile);
                 if (runtimeSkyMat != null) Destroy(runtimeSkyMat);
@@ -319,6 +337,19 @@ namespace OpenWorldCar.World
                 runtimeRiverMat = new Material(riverMaterial);
                 riverRenderer.sharedMaterial = runtimeRiverMat;
             }
+            if (extraWaterMaterials != null && extraWaterMaterials.Length > 0)
+            {
+                extraWaterBaseShallow = new Color[extraWaterMaterials.Length];
+                extraWaterBaseDeep = new Color[extraWaterMaterials.Length];
+                for (int i = 0; i < extraWaterMaterials.Length; i++)
+                {
+                    if (extraWaterMaterials[i] != null)
+                    {
+                        extraWaterBaseShallow[i] = extraWaterMaterials[i].GetColor("_ShallowColor");
+                        extraWaterBaseDeep[i] = extraWaterMaterials[i].GetColor("_DeepColor");
+                    }
+                }
+            }
         }
 
         private void ApplyData(PresetData d, bool swapReflection)
@@ -396,12 +427,35 @@ namespace OpenWorldCar.World
                 main.startColor = d.mistTint;
             }
 
-            // 8. River Water shallow/deep tint
+            // 8. River, Lake & Ocean Water shallow/deep tint adaptation
             var activeRiver = (Application.isPlaying && runtimeRiverMat != null) ? runtimeRiverMat : riverMaterial;
             if (activeRiver != null)
             {
                 activeRiver.SetColor("_ShallowColor", d.riverShallowColor);
                 activeRiver.SetColor("_DeepColor", d.riverDeepColor);
+            }
+            if (extraWaterMaterials != null && extraWaterMaterials.Length > 0 && TryGetPreset(TimeOfDayPreset.Noon, out var noonData))
+            {
+                Color sRatio = new Color(
+                    noonData.riverShallowColor.r > 0.001f ? d.riverShallowColor.r / noonData.riverShallowColor.r : 1f,
+                    noonData.riverShallowColor.g > 0.001f ? d.riverShallowColor.g / noonData.riverShallowColor.g : 1f,
+                    noonData.riverShallowColor.b > 0.001f ? d.riverShallowColor.b / noonData.riverShallowColor.b : 1f,
+                    1f);
+                Color dRatio = new Color(
+                    noonData.riverDeepColor.r > 0.001f ? d.riverDeepColor.r / noonData.riverDeepColor.r : 1f,
+                    noonData.riverDeepColor.g > 0.001f ? d.riverDeepColor.g / noonData.riverDeepColor.g : 1f,
+                    noonData.riverDeepColor.b > 0.001f ? d.riverDeepColor.b / noonData.riverDeepColor.b : 1f,
+                    1f);
+
+                for (int i = 0; i < extraWaterMaterials.Length; i++)
+                {
+                    var wm = extraWaterMaterials[i];
+                    if (wm == null) continue;
+                    Color baseS = (extraWaterBaseShallow != null && i < extraWaterBaseShallow.Length) ? extraWaterBaseShallow[i] : wm.GetColor("_ShallowColor");
+                    Color baseD = (extraWaterBaseDeep != null && i < extraWaterBaseDeep.Length) ? extraWaterBaseDeep[i] : wm.GetColor("_DeepColor");
+                    wm.SetColor("_ShallowColor", new Color(baseS.r * sRatio.r, baseS.g * sRatio.g, baseS.b * sRatio.b, baseS.a));
+                    wm.SetColor("_DeepColor", new Color(baseD.r * dRatio.r, baseD.g * dRatio.g, baseD.b * dRatio.b, baseD.a));
+                }
             }
 
             // 9. Post-Processing Volume (ACES ON, Bloom HQ OFF)

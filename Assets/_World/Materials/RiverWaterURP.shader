@@ -115,14 +115,33 @@ Shader "OpenWorldCar/RiverWaterURP"
                 half depth01 = saturate(IN.depth01);
                 half depthMeters = depth01 * _MaxDepth;
 
-                // Dual counter-scrolling ripple normals flowing downstream along +V
+                // Non-harmonic multi-angle scrolling ripples (37 deg rotation + 1.0 : 1.73 prime ratio + subtle broad swell)
+                // Completely eliminates checkerboard tiling across wide calm sheets like Pine Lake & South Ocean!
                 float t = _Time.y * _FlowSpeed;
-                float2 uv1 = IN.uv * _NormalTiling + float2(t * 0.08, -t);
-                float2 uv2 = IN.uv * (_NormalTiling * 1.43) + float2(-t * 0.11 + 0.37, -t * 0.74 + 0.19);
+                float2 baseUV = IN.uv * _NormalTiling;
+                float2 uv1 = baseUV + float2(t * 0.08, -t);
 
-                half3 n1 = UnpackNormalScale(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, uv1), _NormalStrength);
-                half3 n2 = UnpackNormalScale(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, uv2), _NormalStrength * 0.85h);
-                half3 normalTS = normalize(half3(n1.xy + n2.xy, n1.z * n2.z));
+                // Rotate layer 2 by 37 degrees (cos=0.7986, sin=0.6018) at prime-ratio scale 1.73
+                const float c37 = 0.7986355;
+                const float s37 = 0.6018150;
+                float2 rotUV2 = float2(baseUV.x * c37 - baseUV.y * s37, baseUV.x * s37 + baseUV.y * c37);
+                float2 uv2 = rotUV2 * 1.73 + float2(-t * 0.13 + 0.37, -t * 0.69 + 0.19);
+
+                // Broad slow organic swell rotated -23 degrees (cos=0.9205, sin=-0.3907) at scale 0.41
+                const float c23 = 0.9205049;
+                const float s23 = -0.3907311;
+                float2 rotUV3 = float2(baseUV.x * c23 - baseUV.y * s23, baseUV.x * s23 + baseUV.y * c23);
+                float2 uv3 = rotUV3 * 0.41 + float2(t * 0.05 + 0.61, -t * 0.29 + 0.43);
+
+                half3 n1 = UnpackNormalScale(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, uv1), _NormalStrength * 0.78h);
+                half3 n2Raw = UnpackNormalScale(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, uv2), _NormalStrength * 0.68h);
+                half3 n3Raw = UnpackNormalScale(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, uv3), _NormalStrength * 0.45h);
+
+                // Rotate sampled XY normals back into mesh tangent space for physically accurate reflections & sun glint
+                half2 n2xy = half2(n2Raw.x * (half)c37 + n2Raw.y * (half)s37, -n2Raw.x * (half)s37 + n2Raw.y * (half)c37);
+                half2 n3xy = half2(n3Raw.x * (half)c23 + n3Raw.y * (half)s23, -n3Raw.x * (half)s23 + n3Raw.y * (half)c23);
+                half3 n2 = half3(n2xy, n2Raw.z);
+                half3 normalTS = normalize(half3(n1.xy + n2xy + n3xy, n1.z * n2Raw.z));
 
                 half3x3 tbn = half3x3(normalize(IN.tangentWS), normalize(IN.bitangentWS), normalize(IN.normalWS));
                 half3 normalWS = normalize(mul(normalTS, tbn));

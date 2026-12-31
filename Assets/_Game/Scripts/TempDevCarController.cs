@@ -45,9 +45,12 @@ namespace OpenWorldCar.World
         [SerializeField] private UnderwaterController underwaterController;
         [SerializeField] private float waterLevelY = 14.50f;
 
-        [Header("Safe Dry-Position Tracking")]
+        [Header("Safe Dry-Position Tracking & Diagnostics")]
         [SerializeField] private float safeRecordInterval = 0.5f;
         [SerializeField] private float safeDryHeightMargin = 1.8f; // >= 16.30 m
+        [Tooltip("Logs non-Terrain impacts (> 2 m/s) with parent chain, collider type, and nearby Renderer check.")]
+        [SerializeField] private bool logCollisions = true;
+        private float lastCollisionLogTime = -10f;
 
         private Rigidbody rb;
         private MaterialPropertyBlock headPropBlock;
@@ -238,8 +241,8 @@ namespace OpenWorldCar.World
                 return;
             }
 
-            bool inActiveWater = IsInsideActiveWaterArea(pos);
-            bool inRiverOrLow = isSubmerged || isDeeplySubmerged || (inActiveWater && groundY < (waterLevelY + 1.2f));
+            bool inActiveWater = TryGetLocalWaterY(pos, out float localWaterY);
+            bool inRiverOrLow = isSubmerged || isDeeplySubmerged || (inActiveWater && groundY < (localWaterY + 1.2f));
 
             if (!inRiverOrLow)
             {
@@ -355,10 +358,10 @@ namespace OpenWorldCar.World
         private bool IsPoseDryAndSafe(Vector3 pos)
         {
             if (!WorldTerrainHelper.TrySampleHeight(pos, out float groundY, out _)) return false;
-            if (IsInsideActiveWaterArea(pos))
+            if (TryGetLocalWaterY(pos, out float localWaterY))
             {
-                if (groundY < waterLevelY + safeDryHeightMargin) return false;
-                if (pos.y < waterLevelY + safeDryHeightMargin - 0.3f) return false;
+                if (groundY < localWaterY + safeDryHeightMargin) return false;
+                if (pos.y < localWaterY + safeDryHeightMargin - 0.3f) return false;
             }
             return SampleSlopeDeg(pos) < 25f;
         }
@@ -369,7 +372,7 @@ namespace OpenWorldCar.World
             foundRot = initialSpawnRot;
             const int angleSteps = 16;
 
-            for (float radius = 12f; radius <= 120f; radius += 8f)
+            for (float radius = 12f; radius <= 160f; radius += 10f)
             {
                 for (int a = 0; a < angleSteps; a++)
                 {
@@ -380,7 +383,8 @@ namespace OpenWorldCar.World
                         fromPos.z + Mathf.Sin(rad) * radius);
 
                     if (!WorldTerrainHelper.TrySampleHeight(candidate, out float gy, out _)) continue;
-                    if (gy < waterLevelY + 2.0f) continue;
+                    float refWaterY = TryGetLocalWaterY(candidate, out float zw) ? zw : waterLevelY;
+                    if (gy < refWaterY + 2.0f) continue;
                     if (SampleSlopeDeg(candidate) >= 25f) continue;
 
                     Vector3 outward = new Vector3(candidate.x - fromPos.x, 0f, candidate.z - fromPos.z);
@@ -405,10 +409,11 @@ namespace OpenWorldCar.World
             return Quaternion.LookRotation(flatFwd.normalized, Vector3.up);
         }
 
-        private bool IsInsideActiveWaterArea(Vector3 worldPos)
+        private bool TryGetLocalWaterY(Vector3 worldPos, out float localWaterY)
         {
             if (underwaterController != null)
-                return underwaterController.IsPointInsideRiverChannel(worldPos);
+                return underwaterController.TryGetWaterLevelAt(worldPos, out localWaterY);
+            localWaterY = waterLevelY;
             return worldPos.x >= -500f && worldPos.x <= 500f && worldPos.z >= -500f && worldPos.z <= 500f;
         }
 
@@ -483,24 +488,24 @@ namespace OpenWorldCar.World
                 if (taillightRenderers[i] != null) taillightRenderers[i].SetPropertyBlock(tailPropBlock);
         }
 
-        /// <summary>Evaluates river submersion & applies progressive hydrodynamic drag (callable immediately for tests).</summary>
+        /// <summary>Evaluates river/lake/ocean submersion & applies progressive hydrodynamic drag (uses owning WaterZone waterY).</summary>
         public void ApplyWaterDrag()
         {
             if (rb == null) rb = GetComponent<Rigidbody>();
             if (rb == null) return;
             Vector3 pos = transform.position;
-            bool inRiver = IsInsideActiveWaterArea(pos) &&
+            bool inWater = TryGetLocalWaterY(pos, out float localWaterY) &&
                            WorldTerrainHelper.TrySampleHeight(pos, out float groundY, out _) &&
-                           groundY < waterLevelY - 0.10f;
+                           groundY < localWaterY - 0.10f;
 
-            float submergeDepth = inRiver ? Mathf.Max(0f, waterLevelY - pos.y) : 0f;
+            float submergeDepth = inWater ? Mathf.Max(0f, localWaterY - pos.y) : 0f;
             if (submergeDepth > 0.05f)
             {
                 float factor = Mathf.Clamp01(submergeDepth / 1.8f);
                 rb.linearDamping = baseLinearDamping + factor * 2.4f;
                 rb.angularDamping = baseAngularDamping + factor * 1.6f;
                 isSubmerged = true;
-                isDeeplySubmerged = (pos.y + 1.45f) < (waterLevelY - 0.15f);
+                isDeeplySubmerged = (pos.y + 1.45f) < (localWaterY - 0.15f);
             }
             else
             {
@@ -509,6 +514,44 @@ namespace OpenWorldCar.World
                 isSubmerged = false;
                 isDeeplySubmerged = false;
             }
+        }
+
+        private void OnCollisionEnter(Collision collision)
+        {
+            if (!logCollisions || collision == null || collision.collider == null) return;
+            if (collision.collider is TerrainCollider) return;
+            float impactSpeed = collision.relativeVelocity.magnitude;
+            if (impactSpeed <= 2.0f) return;
+            if (Time.unscaledTime - lastCollisionLogTime < 0.35f) return;
+            lastCollisionLogTime = Time.unscaledTime;
+
+            Collider col = collision.collider;
+            Transform tr = col.transform;
+            string chain = tr.name;
+            Transform cur = tr.parent;
+            int depth = 0;
+            while (cur != null && depth < 5)
+            {
+                chain = cur.name + "/" + chain;
+                cur = cur.parent;
+                depth++;
+            }
+
+            // Check whether an enabled visible Renderer exists on this object, children, or immediate parent prop
+            Transform checkRoot = (tr.parent != null && tr.parent.parent != null) ? tr.parent : tr;
+            bool hasVisibleRenderer = false;
+            var rends = checkRoot.GetComponentsInChildren<Renderer>(false);
+            for (int i = 0; i < rends.Length; i++)
+            {
+                if (rends[i] != null && rends[i].enabled && !(rends[i] is ParticleSystemRenderer))
+                {
+                    hasVisibleRenderer = true;
+                    break;
+                }
+            }
+
+            Vector3 hitPt = collision.contactCount > 0 ? collision.GetContact(0).point : col.bounds.center;
+            Debug.Log($"[CarCollision] Hit '{col.name}' | chain='{chain}' | type={col.GetType().Name} | speed={impactSpeed:F1} m/s | objPos={tr.position} | hitPt={hitPt} | visibleRendererNearby={hasVisibleRenderer}", col.gameObject);
         }
 
         private void SyncAllWheelVisuals()

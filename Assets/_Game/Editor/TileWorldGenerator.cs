@@ -337,66 +337,149 @@ namespace OpenWorldCar.EditorTools
             return Mathf.Lerp(a, b, tz) * TileHeightY;
         }
 
-        /// <summary>Continuous deterministic biome height across [-1500..+2500] x [-1500..+2500].</summary>
+        /// <summary>
+        /// Continuous deterministic biome height across [-1500..+2500] x [-1500..+2500].
+        /// Overhauled for organic Alpine spurs/peaks (no ruled wall), drivable gentle Pine Lake slopes
+        /// with 2 sandy beach ramps + north bluff, multi-tiered East Red-Rock mesas/buttes/washes/dunes,
+        /// and sculpted coastal headlands.
+        /// </summary>
         static float EvalOuterBiomeHeight(float wx, float wz)
         {
-            // Base smooth macro terrain undulations
-            float fbmLow  = Fbm(wx * 0.0009f + 13.7f, wz * 0.0009f + 29.3f, 4);
-            float fbmMed  = Fbm(wx * 0.0024f + 71.2f, wz * 0.0024f + 43.8f, 4);
-            float fbmFine = Fbm(wx * 0.0065f + 151.1f, wz * 0.0065f + 98.4f, 3);
-            float ridge   = RidgedFbm(wx * 0.0011f + 31.4f, wz * 0.0011f + 67.1f, 4);
+            float fbmVeryLow = Fbm(wx * 0.00055f + 5.2f,  wz * 0.00055f + 17.8f, 4);
+            float fbmLow     = Fbm(wx * 0.0010f  + 13.7f, wz * 0.0010f  + 29.3f, 4);
+            float fbmMed     = Fbm(wx * 0.0025f  + 71.2f, wz * 0.0025f  + 43.8f, 4);
+            float fbmFine    = Fbm(wx * 0.0068f  + 151.1f, wz * 0.0068f + 98.4f, 3);
+            float ridgeA     = RidgedFbm(wx * 0.00105f + 31.4f, wz * 0.00105f + 67.1f, 4);
+            float ridgeB     = RidgedFbm(wx * 0.0019f  + 112.7f, wz * 0.0019f + 23.9f, 3);
 
-            // Start from gentle valley floor baseline ~24 m
-            float h = 22.5f + fbmLow * 11f + (fbmMed - 0.5f) * 6f + (fbmFine - 0.5f) * 1.8f;
+            // Base rolling terrain (~22–38 m)
+            float h = 22.0f + fbmLow * 14f + (fbmMed - 0.5f) * 7f + (fbmFine - 0.5f) * 2.0f;
 
-            // --- 1. NORTH ALPINE WALL (Row 3: Z > 1200..2500, dramatic snow ridges ~75–144 m) ---
-            float northMask = SmoothStep(750f, 1650f, wz);
-            float alpineHeight = 58f + ridge * 78f + fbmMed * 16f;
-            h = Mathf.Lerp(h, alpineHeight, northMask);
+            // --- 1. ORGANIC NORTH ALPINE RANGE (Irregular interlocking peaks, diagonal spurs & passes — ZERO straight wall!) ---
+            float northWarpZ = wz + (fbmVeryLow - 0.5f) * 560f + (fbmLow - 0.5f) * 260f;
+            float northMask = SmoothStep(980f, 1850f, northWarpZ);
 
-            // Winding Alpine High-Mountain Valley Loop across Row 3 (Z ~ 1850..2100) for scenic high-altitude driving
-            float passCenterZ = 1920f + Mathf.Sin(wx * 0.0018f) * 170f;
-            float distToPass = Mathf.Abs(wz - passCenterZ);
-            float passCarve = (1f - SmoothStep(55f, 220f, distToPass)) * SmoothStep(-1250f, -900f, wx) * (1f - SmoothStep(1950f, 2350f, wx));
-            h = Mathf.Lerp(h, 62f + fbmMed * 10f, passCarve * 0.78f);
+            // 3 diagonal alpine spurs extending organically south into Tile_0_2, Tile_2_2 (N bluff), and Tile_3_2
+            float spurNW = (1f - SmoothStep(120f, 440f, Mathf.Abs((wx + 980f) - (wz - 1350f) * 0.35f))) * SmoothStep(650f, 1300f, wz);
+            float spurNE = (1f - SmoothStep(140f, 480f, Mathf.Abs((wx - 1560f) + (wz - 1400f) * 0.30f))) * SmoothStep(780f, 1450f, wz);
+            float spurFarE = (1f - SmoothStep(140f, 420f, Mathf.Abs(wx - 2260f))) * SmoothStep(950f, 1600f, wz);
+            float alpineMask = Mathf.Clamp01(northMask + spurNW * 0.65f + spurNE * 0.60f + spurFarE * 0.55f);
 
-            // --- 2. WEST RAINFOREST HILLS (Col 0: X < -500, rolling lush 24–64 m hills) ---
-            float westMask = SmoothStep(-420f, -900f, wx) * (1f - SmoothStep(950f, 1550f, wz));
-            float jungleHills = 24f + fbmLow * 26f + fbmMed * 14f + (fbmFine - 0.5f) * 3.5f;
+            // Asymmetrical alpine peaks (varying 68..144 m) with deep saddles
+            float peakVariety = 0.55f + 0.65f * fbmVeryLow;
+            float alpineHeight = 46f + (ridgeA * 72f + ridgeB * 24f) * peakVariety + fbmMed * 14f;
+            h = Mathf.Lerp(h, alpineHeight, alpineMask);
+
+            // Deep meandering Alpine mountain pass valley weaving across Row 3 (Z ~ 1820..2150)
+            float passZ = 1920f + Mathf.Sin(wx * 0.0018f) * 190f + Mathf.Cos(wx * 0.0037f) * 75f;
+            float dPass = Mathf.Abs(wz - passZ);
+            float passCarve = (1f - SmoothStep(48f, 210f, dPass)) * SmoothStep(-1280f, -920f, wx) * (1f - SmoothStep(1950f, 2380f, wx));
+            h = Mathf.Lerp(h, 54f + fbmMed * 12f, passCarve * 0.80f);
+
+            // --- 2. WEST RAINFOREST HILLS (Col 0: rolling lush 24–66 m hills & ridges) ---
+            float westMask = SmoothStep(-420f, -880f, wx) * (1f - SmoothStep(920f, 1520f, wz));
+            float jungleHills = 24f + fbmLow * 28f + ridgeB * 14f + (fbmMed - 0.5f) * 10f + (fbmFine - 0.5f) * 3.0f;
             h = Mathf.Lerp(h, jungleHills, westMask * 0.90f);
 
-            // --- 3. EAST RACE MEADOWS -> STEPPED RED-ROCK CANYON (Col 2–3: X > 500) ---
-            float eastMeadowMask = SmoothStep(450f, 900f, wx) * (1f - SmoothStep(1250f, 1650f, wx)) * (1f - SmoothStep(1050f, 1550f, wz)) * SmoothStep(-700f, -250f, wz);
-            float raceMeadow = 22f + fbmLow * 14f + (fbmMed - 0.5f) * 5f;
-            h = Mathf.Lerp(h, raceMeadow, eastMeadowMask * 0.85f);
+            // --- 3. EAST ROLLING MEADOWS -> SCULPTED RED-ROCK CANYON MESAS, BUTTES, DUNES & WASHES ---
+            // Winding sweeping canyon driving highway corridor (~36 m wide smooth floor)
+            float canyonRoadX = 1910f + Mathf.Sin(wz * 0.0024f) * 245f + Mathf.Cos(wz * 0.0052f) * 85f;
+            float ewRoadZ = -10f + Mathf.Sin(wx * 0.0021f) * 82f;
+            float distCanyonRoad = Mathf.Abs(wx - canyonRoadX);
+            float distEwRoad = Mathf.Abs(wz - ewRoadZ);
+            float roadClear = Mathf.Max(
+                (1f - SmoothStep(26f, 95f, distCanyonRoad)) * SmoothStep(1400f, 1650f, wx) * SmoothStep(-780f, -450f, wz) * (1f - SmoothStep(1350f, 1750f, wz)),
+                (1f - SmoothStep(26f, 88f, distEwRoad)) * SmoothStep(460f, 680f, wx) * (1f - SmoothStep(2100f, 2420f, wx)));
 
-            // Stepped Red-Rock / Dry Canyon (Col 3: X > 1350, Z in [-650..+1550])
-            float canyonMask = SmoothStep(1280f, 1680f, wx) * (1f - SmoothStep(1250f, 1750f, wz)) * SmoothStep(-850f, -350f, wz);
-            if (canyonMask > 0.001f)
+            // Rolling Race Meadows (Tile_2_1 & Tile_2_0) with scenic rolling hills & 2 sculpted grassy/rocky overlook ridges (no flat lawn!)
+            float meadowMask = SmoothStep(460f, 860f, wx) * (1f - SmoothStep(1260f, 1650f, wx)) * (1f - SmoothStep(850f, 1300f, wz)) * SmoothStep(-850f, -450f, wz);
+            if (meadowMask > 0.001f)
             {
-                // Wide meandering high-speed canyon highway floor (~24 m) flanked by stepped flat-top mesas (~58–94 m)
-                float canyonFloorX = 1920f + Mathf.Sin(wz * 0.0028f) * 230f;
-                float distToFloor = Mathf.Abs(wx - canyonFloorX);
-                float mesaRaw = SmoothStep(120f, 340f, distToFloor) * (0.55f + 0.45f * fbmLow) + SmoothStep(1950f, 2380f, wx) * 0.45f;
-                // Smooth stepped sandstone terraces (3 subtle steps, never jagged)
-                float stepped = SmoothTerrace(mesaRaw, 3f, 0.35f);
-                float canyonH = 23.5f + stepped * 68f + (fbmFine - 0.5f) * 2.4f;
-                h = Mathf.Lerp(h, canyonH, canyonMask);
+                float meadowHills = 21.5f + fbmLow * 22f + ridgeB * 14f + (fbmMed - 0.5f) * 8f;
+                h = Mathf.Lerp(h, meadowHills, meadowMask * 0.88f);
             }
 
-            // --- 4. PINE LAKE ALPINE BASIN (Tile_2_2: domain-warped organic mountain lake centered near X=980, Z=1020) ---
-            float lakeWarpX = (Fbm(wx * 0.0028f + 11.3f, wz * 0.0028f + 47.9f, 3) - 0.5f) * 230f;
-            float lakeWarpZ = (Fbm(wx * 0.0028f + 83.1f, wz * 0.0028f + 19.7f, 3) - 0.5f) * 210f;
-            float lx = (wx - 980f + lakeWarpX) / 290f;
-            float lz = (wz - 1020f + lakeWarpZ) / 220f;
-            float lakeR = Mathf.Sqrt(lx * lx + lz * lz);
-            float lakeRing = 1f - SmoothStep(0.60f, 1.40f, lakeR);
-            if (lakeRing > 0.001f)
+            // Sculpted Multi-Tiered Red-Rock Canyon (Col 3 + SE edge of Col 2: X > 1150, Z in [-850..+1550])
+            float canyonMask = SmoothStep(1180f, 1580f, wx + (fbmLow - 0.5f) * 260f) * (1f - SmoothStep(1200f, 1720f, wz)) * SmoothStep(-920f, -480f, wz);
+            if (canyonMask > 0.001f)
             {
-                float lakeRim = SmoothStep(0.75f, 1.15f, lakeR) * (1f - SmoothStep(1.15f, 1.55f, lakeR)) * (0.45f + 0.9f * fbmMed);
-                float lakeFloor = 10.2f + fbmFine * 2.8f;
-                h = Mathf.Lerp(h, lakeFloor, 1f - SmoothStep(0.42f, 0.96f, lakeR));
-                h += lakeRim * 16f;
+                // Rolling wind-swept desert floor + dunes + shallow dry river washes (~18–32 m)
+                float dunes = (Mathf.Sin(wx * 0.014f + fbmMed * 4.5f) * 0.5f + 0.5f) * 4.5f;
+                float washLine = 1f - SmoothStep(18f, 65f, Mathf.Abs((wx - 1560f) - Mathf.Sin(wz * 0.0038f) * 180f));
+                float canyonBase = 21.5f + fbmLow * 12f + dunes - washLine * 4.5f + (fbmFine - 0.5f) * 2.5f;
+
+                // 6 sculpted flat-topped Red-Rock Mesas, Buttes & Spires breaking up all flat dead zones!
+                float mesaAdd = 0f;
+                mesaAdd = Mathf.Max(mesaAdd, EvalButte(wx, wz, 1520f,  290f, 210f, 165f, 44f, fbmMed)); // NW Canyon Mesa
+                mesaAdd = Mathf.Max(mesaAdd, EvalButte(wx, wz, 2240f,  480f, 240f, 220f, 64f, fbmMed)); // Tall East Rim Mesa
+                mesaAdd = Mathf.Max(mesaAdd, EvalButte(wx, wz, 2210f, -240f, 230f, 195f, 54f, fbmMed)); // SE Sentinel Butte
+                mesaAdd = Mathf.Max(mesaAdd, EvalButte(wx, wz, 1480f, -310f, 195f, 165f, 38f, fbmMed)); // SW Red-Rock Butte
+                mesaAdd = Mathf.Max(mesaAdd, EvalButte(wx, wz, 1790f,  980f, 230f, 180f, 58f, fbmMed)); // NE Canyon Ridge Mesa
+                mesaAdd = Mathf.Max(mesaAdd, EvalButte(wx, wz, 1210f, -520f, 185f, 150f, 30f, fbmMed)); // SE Meadow-Canyon Outlier Butte
+                mesaAdd = Mathf.Max(mesaAdd, EvalButte(wx, wz, 2280f, 1180f, 250f, 210f, 68f, fbmMed)); // Far NE Red-Rock Plateau
+
+                // Add terraced rocky ridges along eastern perimeter
+                float eastWall = SmoothStep(2080f, 2460f, wx) * SmoothTerrace(0.35f + 0.65f * ridgeA, 3f, 0.35f) * 52f;
+                float canyonTotal = canyonBase + Mathf.Max(mesaAdd, eastWall);
+                // Keep winding driving corridors smoothly carved & drivable (~22–28 m)
+                canyonTotal = Mathf.Lerp(canyonTotal, 23.0f + fbmLow * 5f, roadClear * 0.85f);
+
+                h = Mathf.Lerp(h, canyonTotal, canyonMask);
+            }
+
+            // --- 4. PINE LAKE BASIN (Tile_2_2: DRAMATIC 28–42 deg CLIFF-RIMMED CRATER BOWL + 2 DRIVABLE CANYON PASS RAMPS!) ---
+            {
+                float lakeCx = 980f, lakeCz = 1020f;
+                float rawDx = wx - lakeCx;
+                float rawDz = wz - lakeCz;
+                float rawDist = Mathf.Sqrt(rawDx * rawDx + rawDz * rawDz);
+
+                if (rawDist < 420f)
+                {
+                    // Evaluate the 2 carved canyon pass ramps in clean linear corridor coordinates
+                    EvalPineLakeRamp(rawDx, rawDz, PineRampSWDir, 128f, 292f, 16.2f, 42.5f, 14.5f, 38.0f, out float mSW, out float ySW);
+                    EvalPineLakeRamp(rawDx, rawDz, PineRampSEDir, 128f, 284f, 16.2f, 41.5f, 13.0f, 34.0f, out float mSE, out float ySE);
+                    float rampMask = Mathf.Clamp01(Mathf.Max(mSW, mSE));
+                    float rampTargetY = mSW >= mSE ? ySW : ySE;
+
+                    // Organic rocky perimeter warp (suppressed inside the 2 carved ramps so driving lanes stay straight & smooth!)
+                    float warpScale = 1f - rampMask;
+                    float lakeWarpX = (Fbm(wx * 0.0030f + 11.3f, wz * 0.0030f + 47.9f, 3) - 0.5f) * 72f * warpScale;
+                    float lakeWarpZ = (Fbm(wx * 0.0030f + 83.1f, wz * 0.0030f + 19.7f, 3) - 0.5f) * 66f * warpScale;
+                    float dxL = rawDx + lakeWarpX;
+                    float dzL = rawDz + lakeWarpZ;
+                    float rx = dxL / 195f;
+                    float rz = dzL / 172f;
+                    float lakeR = Mathf.Sqrt(rx * rx + rz * rz);
+
+                    if (lakeR < 1.68f || rampMask > 0.001f)
+                    {
+                        float angle = Mathf.Atan2(dzL, dxL);
+                        float northBluff = Mathf.Exp(-Mathf.Pow(Mathf.DeltaAngle(angle * Mathf.Rad2Deg, 95f) / 55f, 2f));
+
+                        // Deep crater lake floor (10.5 m) -> underwater shelf -> dramatic 28–42 deg rocky cliff wall (r=0.82..1.12) -> pine plateau (~41–50 m)
+                        float floorY = 10.5f + fbmFine * 1.8f;
+                        float shelfT = SmoothStep(0.56f, 0.84f, lakeR);
+                        float cliffT = SmoothStep(0.82f, 1.12f, lakeR);
+                        float rimPlateauY = 41.8f + northBluff * 8.5f + (fbmMed - 0.5f) * 4.8f + (fbmFine - 0.5f) * 1.6f;
+
+                        float bowlY = Mathf.Lerp(floorY, 18.4f, shelfT);
+                        bowlY = Mathf.Lerp(bowlY, rimPlateauY, cliffT);
+
+                        // Blend steep bowl smoothly into surrounding Tile_2_2 terrain outside the cliff rim (strictly 0 change at tile borders!)
+                        float influence = 1f - SmootherStep(1.22f, 1.66f, lakeR);
+                        float sculpted = Mathf.Lerp(h, bowlY, influence);
+
+                        // Slice the 2 smooth drivable canyon pass ramps cleanly through the cliff wall down to sandy mini-beaches!
+                        if (rampMask > 0.001f)
+                        {
+                            // Keep plateau outer transition seamless where ramp meets surrounding height
+                            float rampBlended = Mathf.Lerp(sculpted, rampTargetY, rampMask);
+                            sculpted = rampBlended;
+                        }
+                        h = sculpted;
+                    }
+                }
             }
 
             // --- 5. NORTH RIVER HEADWATERS (Tile_1_2: draining south into MainTerrain at X=-209, Z=+500) ---
@@ -411,11 +494,11 @@ namespace OpenWorldCar.EditorTools
                 h = Mathf.Lerp(h, headBed, headMask);
             }
 
-            // --- 6. SOUTH RIVER DELTA & OCEAN DROP-OFF (Row 0: Z < -500 + far SW coast) ---
+            // --- 6. SOUTH RIVER DELTA, SCULPTED COASTAL HEADLANDS & OCEAN DROP-OFF (Row 0 + SW Coast) ---
             if (wz < -420f)
             {
                 float tS = Mathf.Clamp01((-500f - wz) / 900f);
-                // MainTerrain river exits at X=+170, Z=-500 -> broadens into sandy delta toward SSE
+                // MainTerrain river exits at X=+170, Z=-500 -> broadens smoothly into sandy delta bay
                 float deltaX = 170f + tS * 140f + Mathf.Sin(tS * 3.1f) * 60f;
                 float deltaHalfW = Mathf.Lerp(32f, 240f, tS * tS);
                 float dDelta = Mathf.Abs(wx - deltaX);
@@ -423,28 +506,39 @@ namespace OpenWorldCar.EditorTools
                 float deltaBed = Mathf.Lerp(8.85f, 5.5f, tS);
                 h = Mathf.Lerp(h, deltaBed, deltaMask);
 
-                // Coastal lowland flattening toward south
-                float southCoastFade = SmoothStep(-620f, -1180f, wz);
-                float coastalTarget = Mathf.Lerp(17.5f, 5.0f, SmoothStep(-920f, -1380f, wz)) + (fbmMed - 0.5f) * 3.5f;
+                // Sculpted rolling coastal headlands & cove bays instead of a straight flat drop-off!
+                float coastWarpZ = wz + Mathf.Sin(wx * 0.0028f) * 115f + (fbmLow - 0.5f) * 180f;
+                float headlandBump = Mathf.Max(0f, Mathf.Sin(wx * 0.0036f + 0.9f)) * 16f * (1f - SmoothStep(-780f, -1080f, coastWarpZ)) * SmoothStep(-500f, -660f, wz);
+                h += headlandBump * (1f - deltaMask);
+
+                float southCoastFade = SmoothStep(-660f, -1180f, coastWarpZ);
+                float coastalTarget = Mathf.Lerp(18.5f, 5.0f, SmoothStep(-900f, -1360f, coastWarpZ)) + (fbmMed - 0.5f) * 4.0f;
                 h = Mathf.Lerp(h, coastalTarget, southCoastFade);
             }
 
-            // Far SW coastal drop-off (Tile_0_0 corner dips softly toward sea level < 11 m)
-            float swCoast = SmoothStep(-980f, -1420f, wx) * SmoothStep(-450f, -1100f, wz);
+            // Far SW coastal cove drop-off (Tile_0_0)
+            float swCoast = SmoothStep(-1020f, -1440f, wx + (fbmLow - 0.5f) * 140f) * SmoothStep(-480f, -1120f, wz);
             h = Mathf.Lerp(h, 6.5f + fbmFine * 2.5f, swCoast);
 
-            // --- 7. GENTLE DRIVABLE PERIMETER CORRIDORS (N/S/E/W outbound links from MainTerrain) ---
-            // East-West scenic highway corridor around Z ~ -60..+40 extending east into meadows & canyon
-            float ewDist = Mathf.Abs(wz - (-10f + Mathf.Sin(wx * 0.002f) * 70f));
-            float ewRoad = (1f - SmoothStep(24f, 80f, ewDist)) * SmoothStep(460f, 650f, wx) * (1f - SmoothStep(2100f, 2420f, wx));
-            h = Mathf.Lerp(h, 23.5f + fbmLow * 4f, ewRoad * 0.60f);
-
-            // West corridor around Z ~ -180 connecting jungle trails out to West Rainforest
+            // --- 7. GENTLE OUTBOUND WEST HIGHWAY CORRIDOR ---
             float wDist = Mathf.Abs(wz - (-180f + Mathf.Sin(wx * 0.0025f) * 85f));
             float wRoad = (1f - SmoothStep(22f, 75f, wDist)) * SmoothStep(-460f, -650f, wx) * (1f - SmoothStep(-1150f, -1380f, wx));
             h = Mathf.Lerp(h, 25.0f + fbmLow * 6f, wRoad * 0.55f);
 
             return Mathf.Clamp(h, 2.0f, 146.5f);
+        }
+
+        /// <summary>Sculpts an organic domain-warped flat-topped red-rock mesa or butte with stepped sandstone shoulders.</summary>
+        static float EvalButte(float wx, float wz, float cx, float cz, float rx, float rz, float peakH, float fbmNoise)
+        {
+            float dx = (wx - cx + (fbmNoise - 0.5f) * 85f) / rx;
+            float dz = (wz - cz + (fbmNoise - 0.5f) * 85f) / rz;
+            float r = Mathf.Sqrt(dx * dx + dz * dz);
+            if (r >= 1.25f) return 0f;
+            float raw = 1f - SmootherStep(0.32f, 1.22f, r);
+            // Flat-topped stepped butte profile with subtle natural erosion noise
+            float stepped = SmoothTerrace(raw, 2.5f, 0.42f);
+            return stepped * peakH * (0.90f + 0.20f * fbmNoise);
         }
 
         // =====================================================================
@@ -455,9 +549,10 @@ namespace OpenWorldCar.EditorTools
         {
             int aw = td.alphamapWidth;
             int ah = td.alphamapHeight;
-            var alpha = new float[ah, aw, 4]; // [Grass/Moss/DryGrass, Sand, Rock/RedRock, Snow]
+            var alpha = new float[ah, aw, 4]; // [Grass/Moss, Sand, Rock/RedRock, Snow]
 
             bool isCanyon = (tx == 3 && tz <= 2);
+            bool isPineLake = (tx == 2 && tz == 2);
             bool isAlpine = (tz == 3);
 
             for (int zi = 0; zi < ah; zi++)
@@ -471,32 +566,51 @@ namespace OpenWorldCar.EditorTools
 
                     float wy = td.GetInterpolatedHeight(u, v);
                     float slope = td.GetSteepness(u, v);
-                    float jitterH = (Mathf.PerlinNoise(wx * 0.012f + 19.1f, wz * 0.012f + 73.4f) - 0.5f) * 7.0f;
-                    float jitterS = (Mathf.PerlinNoise(wx * 0.015f + 88.2f, wz * 0.015f + 12.6f) - 0.5f) * 6.0f;
+                    float fbmBroad = Fbm(wx * 0.0045f + 19.1f, wz * 0.0045f + 73.4f, 4) - 0.5f;
+                    float fbmFine  = Fbm(wx * 0.018f  + 88.2f, wz * 0.018f  + 12.6f, 3) - 0.5f;
+                    float patchN   = Fbm(wx * 0.009f  + 41.7f, wz * 0.009f  + 55.3f, 3);
 
-                    float hJ = wy + jitterH;
-                    float sJ = slope + jitterS;
+                    float hJ = wy + fbmBroad * (isCanyon ? 22f : 9f) + fbmFine * 5f;
+                    float sJ = slope + fbmBroad * (isCanyon ? 15f : 7f) + fbmFine * 4f;
 
-                    // Channel 1: Sand (riverbeds, delta, coastal flats, canyon desert floor fading smoothly past X=1550)
-                    float sandW = 1f - SmoothStep(15.2f, 19.8f, hJ);
-                    float canyonColorFade = SmoothStep(1520f, 1740f, wx + jitterH * 14f);
+                    // Channel 1: Sand (beaches, riverbeds, Pine Lake sandy ramp mini-beaches, dry canyon washes)
+                    float sandThresh = isPineLake ? 21.2f : 19.8f;
+                    float sandW = 1f - SmoothStep(sandThresh - 4.4f, sandThresh, wy + fbmFine * 5f);
+                    if (isPineLake && IsOnPineLakeRamp(wx, wz, 4f) && wy < 36.5f)
+                    {
+                        // Subtle sandy/gravel road track climbing the 2 carved ramp passes
+                        float rampTrack = (1f - SmoothStep(20.5f, 35.5f, wy)) * 0.65f + 0.18f;
+                        sandW = Mathf.Max(sandW, Mathf.Clamp01(rampTrack));
+                    }
+                    float canyonColorFade = SmoothStep(1525f, 1760f, wx + fbmBroad * 95f);
                     if (isCanyon)
-                        sandW = Mathf.Max(sandW, (1f - SmoothStep(24f, 34f, hJ)) * 0.72f * canyonColorFade);
+                    {
+                        float dryWash = (1f - SmoothStep(25f, 42f, hJ)) * (0.45f + 0.45f * patchN) * canyonColorFade;
+                        sandW = Mathf.Max(sandW, dryWash);
+                    }
+                    else if (tx == 2 && tz <= 1)
+                    {
+                        // Subtle dry sandy patches transitioning east toward Canyon
+                        float eastDust = SmoothStep(1100f, 1500f, wx + fbmBroad * 120f) * SmoothStep(0.50f, 0.80f, patchN) * 0.35f;
+                        sandW = Mathf.Max(sandW, eastDust);
+                    }
 
-                    // Channel 2: Rock (steep slopes, cliffs, canyon red-rock mesa walls fading smoothly past X=1520)
-                    float rockStart = isCanyon ? Mathf.Lerp(20f, 14f, canyonColorFade) : 20f;
-                    float rockFull  = isCanyon ? Mathf.Lerp(34f, 26f, canyonColorFade) : 34f;
+                    // Channel 2: Rock (steep slopes, Pine Lake cliff bowl walls, canyon red-rock mesas & scree)
+                    float rockStart = isCanyon ? Mathf.Lerp(20f, 12f, canyonColorFade) : (isPineLake ? 17.5f : 20f);
+                    float rockFull  = isCanyon ? Mathf.Lerp(34f, 25f, canyonColorFade) : (isPineLake ? 28.5f : 34f);
                     float rockW = SmoothStep(rockStart, rockFull, sJ);
-                    if (isCanyon && hJ > 42f)
-                        rockW = Mathf.Max(rockW, SmoothStep(42f, 64f, hJ) * 0.88f * canyonColorFade);
+                    if (isCanyon)
+                    {
+                        float mesaRock = SmoothStep(32f, 60f, hJ) * Mathf.Clamp01(0.55f + (patchN - 0.35f) * 1.15f) * canyonColorFade;
+                        rockW = Mathf.Max(rockW, mesaRock);
+                    }
 
-                    // Channel 3: Snow (high peaks > 90 m, reduced on sheer cliff faces)
-                    float snowStart = isAlpine ? 82f : 90f;
-                    float snowFull  = isAlpine ? 106f : 114f;
-                    float snowW = SmoothStep(snowStart, snowFull, hJ) * (1f - SmoothStep(36f, 45f, sJ) * 0.75f);
-                    if (isCanyon) snowW *= 0.25f;
+                    // Channel 3: Snow (high peaks > 84–90 m, reduced on sheer cliff faces)
+                    float snowStart = isAlpine ? 84f : 90f;
+                    float snowFull  = isAlpine ? 110f : 114f;
+                    float snowW = SmoothStep(snowStart, snowFull, wy + fbmBroad * 14f) * (1f - SmoothStep(36f, 46f, sJ) * 0.78f);
+                    if (isCanyon) snowW *= 0.15f;
 
-                    // Channel 0: Grass / Rainforest Moss / Dry Canyon Grass fills remainder
                     float others = sandW + rockW + snowW;
                     float grassW;
                     if (others >= 1f)
@@ -646,6 +760,186 @@ namespace OpenWorldCar.EditorTools
                 for (int x = 0; x < res; x++)
                     sum += h[z, x] * (1.0 + (x & 7) * 0.01 + (z & 7) * 0.001);
             return sum;
+        }
+
+        // --- Pine Lake Ramp Geometry & Fast Tile_2_2 Resculpt + Verification ---
+        public static readonly Vector2 PineLakeCenter = new Vector2(980f, 1020f);
+        public static readonly Vector2 PineRampSWDir  = new Vector2(-0.75f, -0.66f).normalized;
+        public static readonly Vector2 PineRampSEDir  = new Vector2( 0.76f, -0.65f).normalized;
+
+        static void EvalPineLakeRamp(
+            float rawDx, float rawDz, Vector2 dir,
+            float sStart, float sEnd, float yStart, float yEnd,
+            float flatHalfW, float wallHalfW,
+            out float mask, out float targetY)
+        {
+            float s = rawDx * dir.x + rawDz * dir.y;
+            float lat = Mathf.Abs(-rawDx * dir.y + rawDz * dir.x);
+            if (s < sStart - 22f || s > sEnd + 40f || lat >= wallHalfW)
+            {
+                mask = 0f;
+                targetY = yEnd;
+                return;
+            }
+            float t = Mathf.Clamp01((s - sStart) / (sEnd - sStart));
+            // Linear-core ease keeps peak ramp gradient ~10.5–12 deg everywhere (never steep!)
+            float tEase = Mathf.Lerp(t, SmoothStep(0f, 1f, t), 0.35f);
+            targetY = Mathf.Lerp(yStart, yEnd, tEase);
+
+            float latMask = 1f - SmoothStep(flatHalfW, wallHalfW, lat);
+            float longMask = SmoothStep(sStart - 20f, sStart + 6f, s) * (1f - SmoothStep(sEnd - 14f, sEnd + 36f, s));
+            mask = latMask * longMask;
+        }
+
+        public static bool IsOnPineLakeRamp(float wx, float wz, float extraHalfWidth = 0f)
+        {
+            float dx = wx - PineLakeCenter.x;
+            float dz = wz - PineLakeCenter.y;
+            float sSW = dx * PineRampSWDir.x + dz * PineRampSWDir.y;
+            float latSW = Mathf.Abs(-dx * PineRampSWDir.y + dz * PineRampSWDir.x);
+            if (sSW >= 120f && sSW <= 320f && latSW <= 16.5f + extraHalfWidth) return true;
+
+            float sSE = dx * PineRampSEDir.x + dz * PineRampSEDir.y;
+            float latSE = Mathf.Abs(-dx * PineRampSEDir.y + dz * PineRampSEDir.x);
+            if (sSE >= 120f && sSE <= 312f && latSE <= 15.0f + extraHalfWidth) return true;
+
+            return false;
+        }
+
+        /// <summary>
+        /// Resculpts and repaints ONLY Tile_2_2 (Pine Lake) without disturbing any other tile's props/water,
+        /// then exhaustively verifies all 24 internal tile seams, MainTerrainData.asset integrity,
+        /// Pine Lake 360 deg cliff coverage, and both carved car ramps' continuous slopes.
+        /// </summary>
+        public static string ResculptPineLakeTileOnly()
+        {
+            var sb = new StringBuilder();
+            var mainTD = AssetDatabase.LoadAssetAtPath<TerrainData>(MainTerrainDataPath);
+            if (mainTD == null) throw new System.Exception("MainTerrainData.asset not found.");
+
+            int mainRes = mainTD.heightmapResolution;
+            float[,] mainHeights = mainTD.GetHeights(0, 0, mainRes, mainRes);
+            double mainChecksumBefore = ComputeHeightChecksum(mainHeights, mainRes);
+
+            // Update Tile_2_2 and its 4 cardinal neighbors' TerrainData so old broad lake skirts vanish & all 24 seams lock to 0.00 m!
+            (int tx, int tz)[] tilesToUpdate = { (2, 2), (1, 2), (2, 1), (2, 3), (3, 2) };
+            TerrainData lakeTD = null;
+            foreach (var (utx, utz) in tilesToUpdate)
+            {
+                var td = AssetDatabase.LoadAssetAtPath<TerrainData>(GetTileDataPath(utx, utz));
+                if (td == null) throw new System.Exception($"Tile_{utx}_{utz}_Data.asset not found.");
+                float txPos = GridOriginX + utx * TileSizeXZ;
+                float tzPos = GridOriginZ + utz * TileSizeXZ;
+                var h = new float[HeightRes, HeightRes];
+                for (int zi = 0; zi < HeightRes; zi++)
+                {
+                    float wz = tzPos + (zi / (float)(HeightRes - 1)) * TileSizeXZ;
+                    for (int xi = 0; xi < HeightRes; xi++)
+                    {
+                        float wx = txPos + (xi / (float)(HeightRes - 1)) * TileSizeXZ;
+                        h[zi, xi] = Mathf.Clamp01(SampleStitchedWorldHeight(wx, wz, mainHeights, mainRes) / TileHeightY);
+                    }
+                }
+                td.SetHeights(0, 0, h);
+                PaintTileAlphamaps(td, utx, utz, txPos, tzPos);
+                EditorUtility.SetDirty(td);
+                if (utx == 2 && utz == 2) lakeTD = td;
+            }
+            AssetDatabase.SaveAssets();
+
+            // Verify all 24 shared internal borders across all 16 TerrainData assets
+            var allH = new float[GridSize, GridSize][,];
+            for (int tx = 0; tx < GridSize; tx++)
+            for (int tz = 0; tz < GridSize; tz++)
+            {
+                var tileTD = (tx == 1 && tz == 1) ? mainTD : AssetDatabase.LoadAssetAtPath<TerrainData>(GetTileDataPath(tx, tz));
+                allH[tx, tz] = tileTD.GetHeights(0, 0, HeightRes, HeightRes);
+            }
+
+            float maxSeam = 0f;
+            string worstSeam = "None";
+            for (int tx = 0; tx < GridSize - 1; tx++)
+            for (int tz = 0; tz < GridSize; tz++)
+            for (int zi = 0; zi < HeightRes; zi++)
+            {
+                float d = Mathf.Abs(allH[tx, tz][zi, HeightRes - 1] - allH[tx + 1, tz][zi, 0]) * TileHeightY;
+                if (d > maxSeam) { maxSeam = d; worstSeam = $"{GetTileName(tx, tz)}[E]<->{GetTileName(tx + 1, tz)}[W]"; }
+            }
+            for (int tx = 0; tx < GridSize; tx++)
+            for (int tz = 0; tz < GridSize - 1; tz++)
+            for (int xi = 0; xi < HeightRes; xi++)
+            {
+                float d = Mathf.Abs(allH[tx, tz][HeightRes - 1, xi] - allH[tx, tz + 1][0, xi]) * TileHeightY;
+                if (d > maxSeam) { maxSeam = d; worstSeam = $"{GetTileName(tx, tz)}[N]<->{GetTileName(tx, tz + 1)}[S]"; }
+            }
+
+            double mainChecksumAfter = ComputeHeightChecksum(mainTD.GetHeights(0, 0, mainRes, mainRes), mainRes);
+            sb.AppendLine($"Resculpted Tile_2_2 (+4 neighbor borders): maxSeamDelta={maxSeam:F6} m ({worstSeam}), MainTerrainData UNCHANGED={System.Math.Abs(mainChecksumBefore - mainChecksumAfter) < 1e-9} ({mainChecksumAfter:F6}).");
+            sb.Append(AuditPineLakeSlopes(lakeTD, GridOriginX + 2 * TileSizeXZ, GridOriginZ + 2 * TileSizeXZ));
+            return sb.ToString();
+        }
+
+        public static string AuditPineLakeSlopes(TerrainData td, float tileX, float tileZ)
+        {
+            var sb = new StringBuilder();
+            int totalAngles = 72;
+            int steepCliffAngles = 0;
+            float maxCliffSlope = 0f;
+            float sumCliffSlope = 0f;
+
+            for (int i = 0; i < totalAngles; i++)
+            {
+                float ang = (i / (float)totalAngles) * Mathf.PI * 2f;
+                float peakWallSlope = 0f;
+                for (float r = 130f; r <= 260f; r += 4f)
+                {
+                    float wx = PineLakeCenter.x + Mathf.Cos(ang) * r;
+                    float wz = PineLakeCenter.y + Mathf.Sin(ang) * r;
+                    float u = (wx - tileX) / TileSizeXZ;
+                    float v = (wz - tileZ) / TileSizeXZ;
+                    float y = td.GetInterpolatedHeight(u, v);
+                    if (y >= 18.5f && y <= 46.0f)
+                    {
+                        float sl = td.GetSteepness(u, v);
+                        if (sl > peakWallSlope) peakWallSlope = sl;
+                    }
+                }
+                if (peakWallSlope >= 25.0f)
+                {
+                    steepCliffAngles++;
+                    sumCliffSlope += peakWallSlope;
+                    if (peakWallSlope > maxCliffSlope) maxCliffSlope = peakWallSlope;
+                }
+            }
+
+            // Sample continuous centerlines along both SW and SE ramps (every 2 m from water to outer plateau)
+            void SampleRamp(string label, Vector2 dir, float s0, float s1)
+            {
+                float maxSl = 0f, avgSl = 0f, minY = 999f, maxY = -999f;
+                int n = 0;
+                for (float s = s0; s <= s1; s += 2f)
+                {
+                    float wx = PineLakeCenter.x + dir.x * s;
+                    float wz = PineLakeCenter.y + dir.y * s;
+                    float u = (wx - tileX) / TileSizeXZ;
+                    float v = (wz - tileZ) / TileSizeXZ;
+                    float y = td.GetInterpolatedHeight(u, v);
+                    float sl = td.GetSteepness(u, v);
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                    if (sl > maxSl) maxSl = sl;
+                    avgSl += sl;
+                    n++;
+                }
+                sb.AppendLine($"  {label}: y={minY:F2}..{maxY:F2} m, avgSlope={(avgSl / n):F1} deg, maxSlope={maxSl:F1} deg (drivable <=14 deg: {maxSl <= 14.0f})");
+            }
+
+            float cliffPct = 100f * steepCliffAngles / totalAngles;
+            float avgCliff = steepCliffAngles > 0 ? sumCliffSlope / steepCliffAngles : 0f;
+            sb.AppendLine($"Pine Lake Rim Cliff Audit: {steepCliffAngles}/{totalAngles} ({cliffPct:F1}%) angles >=25 deg cliff walls (avgCliff={avgCliff:F1} deg, maxCliff={maxCliffSlope:F1} deg).");
+            SampleRamp("Ramp 1 (SW -> MainTerrain)", PineRampSWDir, 134f, 296f);
+            SampleRamp("Ramp 2 (SE -> East Meadow)", PineRampSEDir, 134f, 288f);
+            return sb.ToString();
         }
 
         // --- Smooth Noise & Math Helpers ---
