@@ -30,7 +30,9 @@ namespace OpenWorldCar.World
         [SerializeField] private Button headlightsButton;
         [SerializeField] private Text headlightsLabel;
         [SerializeField] private Button resetCarButton;
+        [SerializeField] private Button hubRespawnButton;
         [SerializeField] private Text telemetryText;
+        [SerializeField] private GameObject submergedPromptRoot;
 
         private readonly Color normalBtnColor = new Color(0.18f, 0.22f, 0.29f, 0.92f);
         private readonly Color activeBtnColor = new Color(0.22f, 0.56f, 0.92f, 0.98f);
@@ -82,6 +84,15 @@ namespace OpenWorldCar.World
                 resetCarButton.onClick.AddListener(() =>
                 {
                     if (carController != null) carController.ResetCar();
+                    ClearSelection();
+                });
+            }
+
+            if (hubRespawnButton != null)
+            {
+                hubRespawnButton.onClick.AddListener(() =>
+                {
+                    if (carController != null) carController.RespawnAtHub();
                     ClearSelection();
                 });
             }
@@ -143,6 +154,14 @@ namespace OpenWorldCar.World
             if (headlightsButton != null && headlightsButton.image != null)
                 headlightsButton.image.color = lightsOn ? amberBtnColor : normalBtnColor;
 
+            // Non-blocking submersion recovery prompt
+            if (submergedPromptRoot != null)
+            {
+                bool showSub = carController != null && carController.IsDeeplySubmerged;
+                if (submergedPromptRoot.activeSelf != showSub)
+                    submergedPromptRoot.SetActive(showSub);
+            }
+
             // Speed & Biome telemetry
             if (telemetryText != null)
             {
@@ -154,7 +173,7 @@ namespace OpenWorldCar.World
                                    : (carController != null ? carController.transform.position : Vector3.zero);
                     if (biomeFog.ComputeJungleFactor(refPos) > 0.35f) biome = "Jungle";
                 }
-                telemetryText.text = $"{kmh,3} km/h   |   Biome: {biome}   |   WASD Drive · Shift Boost · Space Brake · L Lights · F FreeCam · R Reset · 1-5 Time";
+                telemetryText.text = $"{kmh,3} km/h   |   Biome: {biome}   |   WASD Drive · Shift Boost · Space Brake · L Lights · F FreeCam · R Recover · Shift+R Hub";
             }
         }
 

@@ -79,6 +79,33 @@ namespace OpenWorldCar.World
             flyPitch = e.x > 180f ? e.x - 360f : e.x;
         }
 
+        /// <summary>Instantly snaps the chase camera cleanly behind targetCar after a reset/respawn.</summary>
+        public void SnapToTarget()
+        {
+            if (targetCar == null) targetCar = FindAnyObjectByType<TempDevCarController>();
+            if (targetCar == null) return;
+
+            orbitYawOffset = 0f;
+            orbitPitchOffset = 8f;
+
+            Transform t = targetCar.transform;
+            Vector3 flatFwd = Vector3.ProjectOnPlane(t.forward, Vector3.up);
+            if (flatFwd.sqrMagnitude < 0.001f) flatFwd = Vector3.forward;
+            flatFwd.Normalize();
+
+            Vector3 desiredPos = t.position - flatFwd * followDistance + Vector3.up * followHeight;
+            var terrain = Terrain.activeTerrain;
+            if (terrain != null)
+            {
+                float gy = terrain.SampleHeight(desiredPos) + terrain.transform.position.y;
+                if (desiredPos.y < gy + minGroundClearance)
+                    desiredPos.y = gy + minGroundClearance;
+            }
+
+            transform.position = desiredPos;
+            transform.LookAt(t.position + Vector3.up * lookAheadHeight);
+        }
+
         private void UpdateChaseCam()
         {
             if (targetCar == null) return;

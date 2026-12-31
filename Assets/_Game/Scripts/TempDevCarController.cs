@@ -9,7 +9,7 @@ namespace OpenWorldCar.World
     /// Temporary, self-contained off-road SUV / rally buggy controller using Unity Input System.
     /// Safe to delete/swap when final vehicle physics are integrated.
     /// Controls: W/S or Up/Down throttle/brake/reverse, A/D or Left/Right steer,
-    /// Space handbrake, Left Shift boost, R reset upright on terrain, L toggle headlights.
+    /// Space handbrake, Left Shift boost, R smart reset/water recovery, Shift+R Hub respawn, L headlights.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public class TempDevCarController : MonoBehaviour
@@ -36,16 +36,38 @@ namespace OpenWorldCar.World
         [SerializeField] private float minSteerAngleAtSpeed = 12f;
         [SerializeField] private float downforce = 35f;
 
-        [Header("Lights & Time of Day Auto-Headlights")]
+        [Header("Lights, Camera & Water Integration")]
         [SerializeField] private Light[] headlightSpots;
         [SerializeField] private MeshRenderer[] headlightLensRenderers;
         [SerializeField] private MeshRenderer[] taillightRenderers;
         [SerializeField] private TimeOfDayController timeOfDayController;
+        [SerializeField] private TempDevFollowCamera followCamera;
+        [SerializeField] private UnderwaterController underwaterController;
+        [SerializeField] private float waterLevelY = 14.50f;
+
+        [Header("Safe Dry-Position Tracking")]
+        [SerializeField] private float safeRecordInterval = 0.5f;
+        [SerializeField] private float safeDryHeightMargin = 1.8f; // >= 16.30 m
 
         private Rigidbody rb;
+        private Terrain cachedTerrain;
         private MaterialPropertyBlock headPropBlock;
         private MaterialPropertyBlock tailPropBlock;
         private int emissionColorId;
+
+        private float baseLinearDamping;
+        private float baseAngularDamping;
+        private bool isSubmerged;
+        private bool isDeeplySubmerged;
+
+        // Spawn & last known safe dry ground tracking
+        private Vector3 initialSpawnPos;
+        private Quaternion initialSpawnRot;
+        private Vector3 lastSafeDryPos;
+        private Quaternion lastSafeDryRot;
+        private bool hasSafeDryPose;
+        private float safeTrackTimer;
+        private int resetSettleTicks;
 
         private bool headlightsOn;
         private bool manualHeadlightOverride;
@@ -60,18 +82,34 @@ namespace OpenWorldCar.World
 
         public bool InputEnabled { get; set; } = true;
         public bool HeadlightsOn => headlightsOn;
+        public bool IsSubmerged => isSubmerged;
+        public bool IsDeeplySubmerged => isDeeplySubmerged;
+        public Vector3 InitialSpawnPos => initialSpawnPos;
+        public Quaternion InitialSpawnRot => initialSpawnRot;
+        public Vector3 LastSafeDryPos => lastSafeDryPos;
         public float SpeedKmh => rb != null ? rb.linearVelocity.magnitude * 3.6f : 0f;
 
         private void Awake()
         {
             rb = GetComponent<Rigidbody>();
             rb.centerOfMass = centerOfMassOffset;
+            baseLinearDamping = rb.linearDamping;
+            baseAngularDamping = rb.angularDamping;
+            cachedTerrain = Terrain.activeTerrain;
             headPropBlock = new MaterialPropertyBlock();
             tailPropBlock = new MaterialPropertyBlock();
             emissionColorId = Shader.PropertyToID("_EmissionColor");
 
-            if (timeOfDayController == null)
-                timeOfDayController = FindAnyObjectByType<TimeOfDayController>();
+            // Store initial Hub spawn pose cleanly
+            initialSpawnPos = transform.position;
+            initialSpawnRot = FlattenHeading(transform.forward, transform.up);
+            lastSafeDryPos = initialSpawnPos;
+            lastSafeDryRot = initialSpawnRot;
+            hasSafeDryPose = IsPoseDryAndSafe(initialSpawnPos);
+
+            if (timeOfDayController == null) timeOfDayController = FindAnyObjectByType<TimeOfDayController>();
+            if (followCamera == null) followCamera = FindAnyObjectByType<TempDevFollowCamera>();
+            if (underwaterController == null) underwaterController = FindAnyObjectByType<UnderwaterController>();
 
             SyncAutoHeadlights(force: true);
             UpdateTaillights(false);
@@ -96,6 +134,16 @@ namespace OpenWorldCar.World
         private void FixedUpdate()
         {
             if (rb == null || wheelFL == null || wheelFR == null || wheelRL == null || wheelRR == null) return;
+
+            // Brief 1-tick settle right after a reset/teleport
+            if (resetSettleTicks > 0)
+            {
+                resetSettleTicks--;
+                ClearWheelTorques(0f);
+                ApplyWaterDrag();
+                SyncAllWheelVisuals();
+                return;
+            }
 
             float speedKmh = rb.linearVelocity.magnitude * 3.6f;
             float forwardSpeed = Vector3.Dot(rb.linearVelocity, transform.forward);
@@ -133,11 +181,13 @@ namespace OpenWorldCar.World
             // Subtle speed downforce for planted off-road stability
             rb.AddForce(-transform.up * (downforce * rb.linearVelocity.magnitude));
 
-            SyncWheelVisual(wheelFL, visualFL);
-            SyncWheelVisual(wheelFR, visualFR);
-            SyncWheelVisual(wheelRL, visualRL);
-            SyncWheelVisual(wheelRR, visualRR);
+            // Progressive hydrodynamic drag when dipping into the river below waterLevelY
+            ApplyWaterDrag();
 
+            // Periodically record safe dry ground pose (~0.5s) while upright & grounded on dry terrain
+            UpdateSafeDryPoseTracking();
+
+            SyncAllWheelVisuals();
             UpdateTaillights(isBraking);
         }
 
@@ -158,9 +208,217 @@ namespace OpenWorldCar.World
             handbrakeInput = kb.spaceKey.isPressed;
             boostInput = kb.leftShiftKey.isPressed;
 
-            if (kb.rKey.wasPressedThisFrame) ResetCar();
+            if (kb.rKey.wasPressedThisFrame)
+            {
+                bool shiftHeld = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
+                if (shiftHeld) RespawnAtHub();
+                else ResetCar();
+            }
             if (kb.lKey.wasPressedThisFrame) ToggleHeadlights();
 #endif
+        }
+
+        /// <summary>
+        /// Context-aware recovery (R / Reset Car button):
+        /// - Dry flip/stuck: uprights cleanly in place preserving horizontal forward heading (zero gimbal 90° snap).
+        /// - Underwater / riverbed: teleports back to last safe dry ground (or radial dry-bank fallback -> Hub spawn).
+        /// </summary>
+        public void ResetCar()
+        {
+            if (cachedTerrain == null) cachedTerrain = Terrain.activeTerrain;
+
+            Vector3 pos = transform.position;
+            float groundY = SampleGroundY(pos);
+            bool inRiverOrLow = isSubmerged || isDeeplySubmerged || groundY < (waterLevelY + 1.2f);
+
+            if (!inRiverOrLow)
+            {
+                // Dry upright in place preserving true horizontal forward heading
+                Quaternion uprightRot = FlattenHeading(transform.forward, transform.up);
+                Vector3 uprightPos = new Vector3(pos.x, groundY + 0.90f, pos.z);
+                ApplyTeleport(uprightPos, uprightRot);
+                return;
+            }
+
+            // Underwater / riverbed recovery -> prefer lastSafeDryPos if still valid & dry
+            if (hasSafeDryPose && IsPoseDryAndSafe(lastSafeDryPos))
+            {
+                float safeGY = SampleGroundY(lastSafeDryPos);
+                Vector3 targetPos = new Vector3(lastSafeDryPos.x, safeGY + 0.65f, lastSafeDryPos.z);
+                ApplyTeleport(targetPos, lastSafeDryRot);
+                return;
+            }
+
+            // Fallback 1: radial scan outward for nearest dry, moderately flat terrain point
+            if (TryFindNearestDryBank(pos, out Vector3 bankPos, out Quaternion bankRot))
+            {
+                ApplyTeleport(bankPos, bankRot);
+                return;
+            }
+
+            // Final fallback: Hub spawn in Flower Garden clearing
+            RespawnAtHub();
+        }
+
+        /// <summary>Instantly respawns the vehicle at the initial Flower Garden Hub pose (Shift+R / Hub button).</summary>
+        public void RespawnAtHub()
+        {
+            if (cachedTerrain == null) cachedTerrain = Terrain.activeTerrain;
+            float gy = SampleGroundY(initialSpawnPos);
+            Vector3 hubPos = new Vector3(initialSpawnPos.x, gy + 0.55f, initialSpawnPos.z);
+            ApplyTeleport(hubPos, initialSpawnRot);
+        }
+
+        /// <summary>Allows runtime tests or scripts to seed a known safe dry position cleanly.</summary>
+        public void RecordSafeDryPose(Vector3 worldPos, Quaternion rot)
+        {
+            lastSafeDryPos = worldPos;
+            lastSafeDryRot = FlattenHeading(rot * Vector3.forward, Vector3.up);
+            hasSafeDryPose = true;
+        }
+
+        private void ApplyTeleport(Vector3 targetPos, Quaternion targetRot)
+        {
+            transform.SetPositionAndRotation(targetPos, targetRot);
+
+            if (rb != null)
+            {
+                rb.position = targetPos;
+                rb.rotation = targetRot;
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+                rb.linearDamping = baseLinearDamping;
+                rb.angularDamping = baseAngularDamping;
+            }
+
+            ClearWheelTorques(brakeTorque * 0.5f);
+            resetSettleTicks = 1;
+
+            isSubmerged = false;
+            isDeeplySubmerged = false;
+
+            Physics.SyncTransforms();
+            SyncAllWheelVisuals();
+
+            // Snap chase camera cleanly behind the recovered car so it never lingers underwater or drags through hills
+            if (followCamera == null) followCamera = FindAnyObjectByType<TempDevFollowCamera>();
+            if (followCamera != null && !followCamera.IsFreeCam)
+                followCamera.SnapToTarget();
+
+            // Immediately refresh UnderwaterController so underwater fog/volume/silt shut off on the same frame
+            if (underwaterController == null) underwaterController = FindAnyObjectByType<UnderwaterController>();
+            if (underwaterController != null)
+                underwaterController.RefreshImmediately();
+        }
+
+        private void ClearWheelTorques(float brake)
+        {
+            if (wheelFL != null) { wheelFL.motorTorque = 0f; wheelFL.brakeTorque = brake; wheelFL.steerAngle = 0f; }
+            if (wheelFR != null) { wheelFR.motorTorque = 0f; wheelFR.brakeTorque = brake; wheelFR.steerAngle = 0f; }
+            if (wheelRL != null) { wheelRL.motorTorque = 0f; wheelRL.brakeTorque = brake; }
+            if (wheelRR != null) { wheelRR.motorTorque = 0f; wheelRR.brakeTorque = brake; }
+        }
+
+        private void UpdateSafeDryPoseTracking()
+        {
+            safeTrackTimer += Time.fixedDeltaTime;
+            if (safeTrackTimer < safeRecordInterval) return;
+            safeTrackTimer = 0f;
+
+            if (isSubmerged || isDeeplySubmerged) return;
+            if (Vector3.Dot(transform.up, Vector3.up) <= 0.85f) return;
+
+            int grounded = 0;
+            if (wheelFL != null && wheelFL.isGrounded) grounded++;
+            if (wheelFR != null && wheelFR.isGrounded) grounded++;
+            if (wheelRL != null && wheelRL.isGrounded) grounded++;
+            if (wheelRR != null && wheelRR.isGrounded) grounded++;
+            if (grounded < 3) return;
+
+            Vector3 pos = transform.position;
+            if (!IsPoseDryAndSafe(pos)) return;
+
+            lastSafeDryPos = pos;
+            lastSafeDryRot = FlattenHeading(transform.forward, transform.up);
+            hasSafeDryPose = true;
+        }
+
+        private bool IsPoseDryAndSafe(Vector3 pos)
+        {
+            float groundY = SampleGroundY(pos);
+            if (groundY < waterLevelY + safeDryHeightMargin) return false;
+            if (pos.y < waterLevelY + safeDryHeightMargin - 0.3f) return false;
+            return SampleSlopeDeg(pos) < 25f;
+        }
+
+        private bool TryFindNearestDryBank(Vector3 fromPos, out Vector3 foundPos, out Quaternion foundRot)
+        {
+            foundPos = initialSpawnPos;
+            foundRot = initialSpawnRot;
+            if (cachedTerrain == null) cachedTerrain = Terrain.activeTerrain;
+            if (cachedTerrain == null) return false;
+
+            Vector3 origin = cachedTerrain.transform.position;
+            Vector3 size = cachedTerrain.terrainData.size;
+            const int angleSteps = 16;
+
+            for (float radius = 12f; radius <= 120f; radius += 8f)
+            {
+                for (int a = 0; a < angleSteps; a++)
+                {
+                    float rad = (a / (float)angleSteps) * Mathf.PI * 2f;
+                    Vector3 candidate = new Vector3(
+                        fromPos.x + Mathf.Cos(rad) * radius,
+                        0f,
+                        fromPos.z + Mathf.Sin(rad) * radius);
+
+                    if (candidate.x < origin.x + 12f || candidate.x > origin.x + size.x - 12f ||
+                        candidate.z < origin.z + 12f || candidate.z > origin.z + size.z - 12f)
+                        continue;
+
+                    float gy = SampleGroundY(candidate);
+                    if (gy < waterLevelY + 2.0f) continue;
+                    if (SampleSlopeDeg(candidate) >= 25f) continue;
+
+                    // Orient outward toward dry land away from the river trough
+                    Vector3 outward = new Vector3(candidate.x - fromPos.x, 0f, candidate.z - fromPos.z);
+                    foundPos = new Vector3(candidate.x, gy + 0.65f, candidate.z);
+                    foundRot = outward.sqrMagnitude > 0.01f
+                        ? Quaternion.LookRotation(outward.normalized, Vector3.up)
+                        : initialSpawnRot;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Computes a clean upright Y-only rotation from true horizontal forward (prevents Euler gimbal 90° jumps).</summary>
+        private static Quaternion FlattenHeading(Vector3 forward, Vector3 up)
+        {
+            Vector3 flatFwd = Vector3.ProjectOnPlane(forward, Vector3.up);
+            if (flatFwd.sqrMagnitude < 0.001f)
+                flatFwd = Vector3.ProjectOnPlane(-up, Vector3.up);
+            if (flatFwd.sqrMagnitude < 0.001f)
+                flatFwd = Vector3.forward;
+            return Quaternion.LookRotation(flatFwd.normalized, Vector3.up);
+        }
+
+        private float SampleGroundY(Vector3 worldPos)
+        {
+            if (cachedTerrain == null) cachedTerrain = Terrain.activeTerrain;
+            if (cachedTerrain == null) return worldPos.y;
+            return cachedTerrain.SampleHeight(worldPos) + cachedTerrain.transform.position.y;
+        }
+
+        private float SampleSlopeDeg(Vector3 worldPos)
+        {
+            if (cachedTerrain == null) cachedTerrain = Terrain.activeTerrain;
+            if (cachedTerrain == null) return 0f;
+            Vector3 origin = cachedTerrain.transform.position;
+            Vector3 size = cachedTerrain.terrainData.size;
+            float u = Mathf.Clamp01((worldPos.x - origin.x) / size.x);
+            float v = Mathf.Clamp01((worldPos.z - origin.z) / size.z);
+            return cachedTerrain.terrainData.GetSteepness(u, v);
         }
 
         private void SyncAutoHeadlights(bool force)
@@ -194,7 +452,6 @@ namespace OpenWorldCar.World
             ApplyHeadlights(on);
         }
 
-        /// <summary>Editor/Runtime helper to force headlight state cleanly.</summary>
         public void ApplyHeadlights(bool on)
         {
             headlightsOn = on;
@@ -225,27 +482,39 @@ namespace OpenWorldCar.World
                 if (taillightRenderers[i] != null) taillightRenderers[i].SetPropertyBlock(tailPropBlock);
         }
 
-        public void ResetCar()
+        /// <summary>Evaluates river submersion & applies progressive hydrodynamic drag (callable immediately for tests).</summary>
+        public void ApplyWaterDrag()
         {
+            if (rb == null) rb = GetComponent<Rigidbody>();
+            if (rb == null) return;
             Vector3 pos = transform.position;
-            var terrain = Terrain.activeTerrain;
-            if (terrain != null)
+            float groundY = SampleGroundY(pos);
+            bool inRiver = groundY < waterLevelY - 0.10f;
+
+            float submergeDepth = inRiver ? Mathf.Max(0f, waterLevelY - pos.y) : 0f;
+            if (submergeDepth > 0.05f)
             {
-                float gy = terrain.SampleHeight(pos) + terrain.transform.position.y;
-                pos.y = gy + 0.9f;
+                float factor = Mathf.Clamp01(submergeDepth / 1.8f);
+                rb.linearDamping = baseLinearDamping + factor * 2.4f;
+                rb.angularDamping = baseAngularDamping + factor * 1.6f;
+                isSubmerged = true;
+                isDeeplySubmerged = (pos.y + 1.45f) < (waterLevelY - 0.15f);
             }
             else
             {
-                pos.y += 1.2f;
+                rb.linearDamping = baseLinearDamping;
+                rb.angularDamping = baseAngularDamping;
+                isSubmerged = false;
+                isDeeplySubmerged = false;
             }
+        }
 
-            float yaw = transform.eulerAngles.y;
-            transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
-            if (rb != null)
-            {
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
-            }
+        private void SyncAllWheelVisuals()
+        {
+            SyncWheelVisual(wheelFL, visualFL);
+            SyncWheelVisual(wheelFR, visualFR);
+            SyncWheelVisual(wheelRL, visualRL);
+            SyncWheelVisual(wheelRR, visualRR);
         }
 
         private static void SyncWheelVisual(WheelCollider wc, Transform visual)

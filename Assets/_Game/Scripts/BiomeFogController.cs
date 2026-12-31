@@ -30,6 +30,23 @@ namespace OpenWorldCar.World
 
         private float currentBlend;
         private Camera cachedCamera;
+        private bool fogOverridden;
+
+        /// <summary>When true (e.g. camera submerged underwater), BiomeFogController yields RenderSettings fog cleanly.</summary>
+        public bool FogOverridden
+        {
+            get => fogOverridden;
+            set
+            {
+                if (fogOverridden == value) return;
+                fogOverridden = value;
+                if (!fogOverridden && isActiveAndEnabled)
+                {
+                    float blend = Application.isPlaying ? currentBlend : (previewJungleFog ? 1f : 0f);
+                    ApplyFog(blend);
+                }
+            }
+        }
 
         public bool PreviewJungleFog
         {
@@ -66,7 +83,8 @@ namespace OpenWorldCar.World
 
             float targetBlend = previewJungleFog ? 1f : ComputeJungleFactor(GetActiveCameraPosition());
             currentBlend = Mathf.MoveTowards(currentBlend, targetBlend, blendSpeed * Time.deltaTime);
-            ApplyFog(currentBlend);
+            if (!fogOverridden)
+                ApplyFog(currentBlend);
         }
 
         /// <summary>Computes a smooth 0..1 weight for how deep a world position lies inside the West Jungle Basin.</summary>
@@ -106,6 +124,7 @@ namespace OpenWorldCar.World
 
         private void ApplyFog(float t)
         {
+            if (fogOverridden) return;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = Color.Lerp(valleyFogColor, jungleFogColor, t);

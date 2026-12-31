@@ -97,6 +97,8 @@ namespace OpenWorldCar.World
         [SerializeField] private MeshRenderer starDomeRenderer;
         [SerializeField] private ParticleSystem jungleMistParticles;
         [SerializeField] private MeshRenderer riverRenderer;
+        [SerializeField] private AmbientMotesController ambientMotes;
+        [SerializeField] private UnderwaterController underwaterController;
 
         [Header("Source Materials (Cloned at Runtime in Play Mode)")]
         [SerializeField] private Material skyMaterial;
@@ -448,6 +450,12 @@ namespace OpenWorldCar.World
                 valleyReflectionProbe.mode = ReflectionProbeMode.Custom;
                 valleyReflectionProbe.customBakedTexture = d.reflectionCubemap;
             }
+
+            // 11. Ambient Motes / Fireflies & Underwater Fog Lighting Adaptation
+            if (ambientMotes != null)
+                ambientMotes.ApplyTimeOfDay(d.preset);
+            if (underwaterController != null)
+                underwaterController.OnTimeOfDayChanged(d.preset);
         }
 
         private static PresetData LerpPreset(PresetData a, PresetData b, float t)
