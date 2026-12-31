@@ -6,10 +6,12 @@ using UnityEngine;
 namespace OpenWorldCar.EditorTools
 {
     /// <summary>
-    /// Seeded, deterministic biome rock generator for the OpenWorldCar main terrain.
-    /// Uses only lightweight, GPU-instanced URP rock prefabs from Rocks and Vegetation Pack
-    /// (excludes heavy Rock 4, 5, 6, 7, 9). Rebuilds a single "WorldRocks" root GameObject
-    /// with Static Batching disabled so GPU instancing stays active on mobile.
+    /// Seeded, deterministic biome rock generator for OpenWorldCar (Batch 2 upgraded).
+    /// Blends lightweight GPU-instanced URP rock prefabs across:
+    /// - Rocks and Vegetation Pack (Rock 1, 2, 3, 8, 10; heavy Rock 4, 5, 6, 7, 9 strictly excluded)
+    /// - Rocks Free Pack (rock1_LOD0, rock2_LOD0, rock3_LOD0, rock5_LOD0 — 4 LODs down to 12t)
+    /// - Realistic Rock Pack / Pizza&Games (SM_LittleRock_01..05 + GreenMoss variants — MeshColliders stripped/replaced with primitive SphereCollider or none)
+    /// Rebuilds "WorldRocks" with Static Batching OFF so GPU instancing stays active on mobile.
     /// </summary>
     public static class TerrainRockGenerator
     {
@@ -25,33 +27,45 @@ namespace OpenWorldCar.EditorTools
             public float MinY;
             public float MinScale;
             public float MaxScale;
-            public float MinRadius; // approximate footprint radius at scale 1
+            public bool StripMeshCollider;
+            public bool AddPrimitiveColliderIfLarge;
         }
 
-        // 5 lightweight, URP-safe, GPU-instanced rock prefabs (all use BoxCollider; Rock 4, 5, 6, 7, 9 excluded)
+        // 15 verified lightweight URP rock prefabs (all GPU instanced)
         public static RockSpec[] GetSpecs() => new[]
         {
-            // 0: Rock 1 — LOD0 5,120t -> LOD4 20t
-            new RockSpec { Path = "Assets/Rocks and Vegetation Pack/Prefabs/Rock 1.prefab",  Height = 1.76f, MinY =  0.04f, MinScale = 0.85f, MaxScale = 1.85f, MinRadius = 1.0f },
-            // 1: Rock 2 — LOD0 23,552t -> LOD4 92t
-            new RockSpec { Path = "Assets/Rocks and Vegetation Pack/Prefabs/Rock 2.prefab",  Height = 1.92f, MinY =  0.03f, MinScale = 0.85f, MaxScale = 1.75f, MinRadius = 1.1f },
-            // 2: Rock 3 — LOD0 10,752t -> LOD3 168t (large cliff / bank boulder)
-            new RockSpec { Path = "Assets/Rocks and Vegetation Pack/Prefabs/Rock 3.prefab",  Height = 8.70f, MinY =  1.11f, MinScale = 0.40f, MaxScale = 0.90f, MinRadius = 4.2f },
-            // 3: Rock 8 — LOD0 28,672t -> LOD5 28t (medium-large angular boulder)
-            new RockSpec { Path = "Assets/Rocks and Vegetation Pack/Prefabs/Rock 8.prefab",  Height = 3.04f, MinY = -0.53f, MinScale = 0.80f, MaxScale = 1.60f, MinRadius = 1.5f },
-            // 4: Rock 10 — LOD0 10,240t -> LOD5 10t (flat shore slab)
-            new RockSpec { Path = "Assets/Rocks and Vegetation Pack/Prefabs/Rock 10.prefab", Height = 1.95f, MinY = -0.70f, MinScale = 0.90f, MaxScale = 1.90f, MinRadius = 1.0f },
+            // 0..4: Rocks and Vegetation Pack (BoxCollider)
+            new RockSpec { Path = "Assets/Rocks and Vegetation Pack/Prefabs/Rock 1.prefab",  Height = 1.76f, MinY =  0.04f, MinScale = 0.85f, MaxScale = 1.75f },
+            new RockSpec { Path = "Assets/Rocks and Vegetation Pack/Prefabs/Rock 2.prefab",  Height = 1.92f, MinY =  0.03f, MinScale = 0.85f, MaxScale = 1.65f },
+            new RockSpec { Path = "Assets/Rocks and Vegetation Pack/Prefabs/Rock 3.prefab",  Height = 8.70f, MinY =  1.11f, MinScale = 0.36f, MaxScale = 0.80f },
+            new RockSpec { Path = "Assets/Rocks and Vegetation Pack/Prefabs/Rock 8.prefab",  Height = 3.04f, MinY = -0.53f, MinScale = 0.78f, MaxScale = 1.45f },
+            new RockSpec { Path = "Assets/Rocks and Vegetation Pack/Prefabs/Rock 10.prefab", Height = 1.95f, MinY = -0.70f, MinScale = 0.88f, MaxScale = 1.80f },
+
+            // 5..8: Rocks Free Pack (4 LODs down to 12t, BoxCollider — native 7.6–30 m so scaled down)
+            new RockSpec { Path = "Assets/RockFREE/LODGroups/rock1_LOD0.prefab", Height =  7.63f, MinY = -3.77f, MinScale = 0.28f, MaxScale = 0.56f },
+            new RockSpec { Path = "Assets/RockFREE/LODGroups/rock2_LOD0.prefab", Height =  7.67f, MinY = -3.84f, MinScale = 0.26f, MaxScale = 0.54f },
+            new RockSpec { Path = "Assets/RockFREE/LODGroups/rock3_LOD0.prefab", Height =  5.67f, MinY = -0.56f, MinScale = 0.24f, MaxScale = 0.46f },
+            new RockSpec { Path = "Assets/RockFREE/LODGroups/rock5_LOD0.prefab", Height = 10.67f, MinY = -1.86f, MinScale = 0.18f, MaxScale = 0.34f },
+
+            // 9..14: Pizza&Games Realistic Rock Pack (472t..2,202t, GreenMoss & bare — strip MeshCollider, use primitive SphereCollider only on larger boulders)
+            new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_01.prefab",           Height = 1.70f, MinY = -0.01f, MinScale = 0.75f, MaxScale = 1.45f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = true },
+            new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_01_GreenMoss.prefab", Height = 1.70f, MinY = -0.01f, MinScale = 0.80f, MaxScale = 1.60f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = true },
+            new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_02_GreenMoss.prefab", Height = 2.61f, MinY = -0.04f, MinScale = 0.70f, MaxScale = 1.35f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = true },
+            new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_03_GreenMoss.prefab", Height = 0.89f, MinY = -0.18f, MinScale = 0.75f, MaxScale = 1.40f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = false },
+            new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_04_GreenMoss.prefab", Height = 3.13f, MinY = -0.18f, MinScale = 0.65f, MaxScale = 1.25f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = true },
+            new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_05_GreenMoss.prefab", Height = 3.39f, MinY = -0.07f, MinScale = 0.62f, MaxScale = 1.20f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = true },
         };
 
         public struct Result
         {
             public int RiverbankCount;
             public int CliffBaseCount;
-            public int AccentCount;
+            public int JungleCount;
+            public int MeadowCount;
             public int TotalCount;
 
             public override string ToString() =>
-                $"total={TotalCount} (Riverbank={RiverbankCount}, CliffBase={CliffBaseCount}, Jungle/Meadow={AccentCount})";
+                $"total={TotalCount} (Riverbank={RiverbankCount}, CliffBase={CliffBaseCount}, Jungle={JungleCount}, Meadow={MeadowCount})";
         }
 
         [MenuItem(MenuPath)]
@@ -95,170 +109,208 @@ namespace OpenWorldCar.EditorTools
                     throw new System.Exception($"Missing rock prefab at '{specs[i].Path}'.");
             }
 
-            // Clear any existing WorldRocks root so re-runs stay clean
             var existing = GameObject.Find(RootName);
             if (existing != null)
                 Undo.DestroyObjectImmediate(existing);
 
             var root = new GameObject(RootName);
             Undo.RegisterCreatedObjectUndo(root, "Generate Biome Rocks");
-            var riverGroup = CreateSubGroup("RiverbankBoulders", root.transform);
-            var cliffGroup = CreateSubGroup("CliffBaseScree", root.transform);
-            var accentGroup = CreateSubGroup("JungleMeadowAccents", root.transform);
+            var riverGroup  = CreateSubGroup("RiverbankBoulders", root.transform);
+            var cliffGroup  = CreateSubGroup("CliffBaseScree", root.transform);
+            var jungleGroup = CreateSubGroup("JungleMossyOutcrops", root.transform);
+            var meadowGroup = CreateSubGroup("MeadowGroveAccents", root.transform);
 
             int alphaW = td.alphamapWidth;
             int alphaH = td.alphamapHeight;
             int alphaLayers = td.alphamapLayers;
             float[,,] alphamaps = alphaLayers > 1 ? td.GetAlphamaps(0, 0, alphaW, alphaH) : null;
 
+            var shore = TerrainTreeGenerator.BuildShorelinePoints(td, origin, size);
             var rng = new System.Random(seed);
             var spatial = new SpatialGrid(cellSize: 10f);
 
-            const int targetRiver = 90;
-            const int targetCliff = 70;
-            const int targetAccent = 50;
+            const int targetRiver  = 135;
+            const int targetCliff  = 85;
+            const int targetJungle = 65;
+            const int targetMeadow = 40;
 
-            int riverCount = 0;
-            int cliffCount = 0;
-            int accentCount = 0;
+            int riverCount = 0, cliffCount = 0, jungleCount = 0, meadowCount = 0;
 
-            // --- A. Riverbank boulders & shore accents (~90 rocks) ---
-            int[] riverPool = { 0, 1, 2, 3, 4 };
+            // --- A. Riverbank mossy boulders & shore clusters (~135 rocks) ---
+            int[] riverPool = { 0, 4, 5, 6, 7, 10, 11, 12, 13, 14 };
+            int[] smallMossy = { 0, 4, 10, 12 };
             int attempts = 0;
-            while (riverCount < targetRiver && attempts < 30000)
+            while (riverCount < targetRiver && attempts < 35000)
             {
                 attempts++;
-                float wx = Lerp(-360f, 300f, (float)rng.NextDouble());
-                float wz = Lerp(-480f, 480f, (float)rng.NextDouble());
+                Vector2 sp = shore[rng.Next(shore.Count)];
+                float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+                float r = Lerp(1.5f, 16.0f, (float)rng.NextDouble());
+                float wx = sp.x + Mathf.Cos(ang) * r;
+                float wz = sp.y + Mathf.Sin(ang) * r;
 
+                if (TerrainTreeGenerator.IsBridgeCorridor(wx, wz) || TerrainTreeGenerator.IsOnJungleTrail(wx, wz, 7.0f)) continue;
                 if (!SamplePoint(terrain, td, origin, size, alphamaps, alphaW, alphaH, wx, wz,
-                        out float u, out float v, out float wy, out float slope, out float sandW, out float rockW))
+                        out float u, out float v, out float wy, out float slope, out float sandW))
                     continue;
 
-                // Keep inner riverbed center clear for water, stay on lower riverbanks (~15–23 m)
-                if (wy < 14.8f || wy > 23.0f) continue;
-                if (sandW > 0.68f) continue; // open inner sandy bed stays clear
-                if (slope < 6f && sandW < 0.08f) continue; // stick to actual riverbanks / shore edges
-                if (IsBridgeCorridor(wx, wz)) continue;
+                if (wy < 14.8f || wy > 23.5f || sandW > 0.65f) continue;
 
                 int idx = Pick(rng, riverPool);
-                float scaleMul = idx == 2 ? Lerp(0.42f, 0.72f, (float)rng.NextDouble()) : Lerp(0.90f, 1.30f, (float)rng.NextDouble());
-                float spacing = idx == 2 ? 9.0f : 5.5f;
+                float spacing = (idx == 2 || idx == 7 || idx == 8) ? 7.5f : 4.8f;
                 if (!spatial.TryInsert(wx, wz, spacing)) continue;
 
-                PlaceRock(prefabs[idx], specs[idx], scaleMul, terrain, td, origin, size, wx, wz, u, v, wy, riverGroup.transform, rng);
+                PlaceRock(prefabs[idx], specs[idx], Lerp(0.85f, 1.20f, (float)rng.NextDouble()),
+                    td, wx, wz, u, v, wy, riverGroup.transform, rng);
                 riverCount++;
 
-                // Occasional companion shore stone tucked beside a boulder
-                if (riverCount < targetRiver && rng.NextDouble() < 0.35)
+                // Companion mossy shore stone tucked beside main boulder
+                if (riverCount < targetRiver && rng.NextDouble() < 0.45)
                 {
-                    float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
-                    float dist = Lerp(2.6f, 5.0f, (float)rng.NextDouble());
-                    float cx = wx + Mathf.Cos(ang) * dist;
-                    float cz = wz + Mathf.Sin(ang) * dist;
-                    if (SamplePoint(terrain, td, origin, size, alphamaps, alphaW, alphaH, cx, cz,
-                            out float cu, out float cv, out float cwy, out float cslope, out float csand, out float _) &&
-                        cwy >= 14.8f && cwy <= 23.2f && csand <= 0.68f && !IsBridgeCorridor(cx, cz) &&
-                        spatial.TryInsert(cx, cz, 2.4f))
+                    float ca = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+                    float cd = Lerp(2.2f, 4.6f, (float)rng.NextDouble());
+                    float cx = wx + Mathf.Cos(ca) * cd;
+                    float cz = wz + Mathf.Sin(ca) * cd;
+                    if (!TerrainTreeGenerator.IsBridgeCorridor(cx, cz) && !TerrainTreeGenerator.IsOnJungleTrail(cx, cz, 7.0f) &&
+                        SamplePoint(terrain, td, origin, size, alphamaps, alphaW, alphaH, cx, cz,
+                            out float cu, out float cv, out float cwy, out float _, out float csand) &&
+                        cwy >= 14.8f && cwy <= 23.8f && csand <= 0.65f &&
+                        spatial.TryInsert(cx, cz, 2.2f))
                     {
-                        int cIdx = rng.NextDouble() < 0.55 ? 0 : 4;
-                        PlaceRock(prefabs[cIdx], specs[cIdx], Lerp(0.65f, 1.05f, (float)rng.NextDouble()),
-                            terrain, td, origin, size, cx, cz, cu, cv, cwy, riverGroup.transform, rng);
+                        int cIdx = Pick(rng, smallMossy);
+                        PlaceRock(prefabs[cIdx], specs[cIdx], Lerp(0.60f, 0.95f, (float)rng.NextDouble()),
+                            td, cx, cz, cu, cv, cwy, riverGroup.transform, rng);
                         riverCount++;
                     }
                 }
             }
 
-            // --- B. Mountain cliff bases & scree (~70 rocks) ---
-            int[] cliffPool = { 0, 1, 2, 3 };
+            // --- B. Mountain cliff bases & scree (~85 rocks) ---
+            int[] cliffPool = { 0, 1, 2, 3, 5, 6, 7, 8, 9 };
             attempts = 0;
-            while (cliffCount < targetCliff && attempts < 30000)
+            while (cliffCount < targetCliff && attempts < 35000)
             {
                 attempts++;
                 float wx = Lerp(-485f, 485f, (float)rng.NextDouble());
                 float wz = Lerp(-220f, 485f, (float)rng.NextDouble());
-                if (wz < 80f && wx > -320f) continue; // focus on N / NW / far W mountain bases
+                if (wz < 80f && wx > -320f) continue;
 
                 if (!SamplePoint(terrain, td, origin, size, alphamaps, alphaW, alphaH, wx, wz,
-                        out float u, out float v, out float wy, out float slope, out float sandW, out float rockW))
+                        out float u, out float v, out float wy, out float slope, out float sandW))
                     continue;
-
-                if (wy < 28f || wy > 60f) continue;
-                if (slope < 13f || slope > 38f) continue;
-                if (sandW > 0.20f) continue;
+                if (wy < 28f || wy > 64f || slope < 13f || slope > 38f || sandW > 0.20f) continue;
 
                 int idx = Pick(rng, cliffPool);
-                float spacing = idx == 2 ? 10.5f : 6.0f;
+                float spacing = (idx == 2 || idx == 8) ? 9.5f : 5.8f;
                 if (!spatial.TryInsert(wx, wz, spacing)) continue;
 
-                float scaleMul = idx == 2 ? Lerp(0.55f, 1.00f, (float)rng.NextDouble()) : Lerp(0.95f, 1.35f, (float)rng.NextDouble());
-                PlaceRock(prefabs[idx], specs[idx], scaleMul, terrain, td, origin, size, wx, wz, u, v, wy, cliffGroup.transform, rng);
+                PlaceRock(prefabs[idx], specs[idx], Lerp(0.90f, 1.30f, (float)rng.NextDouble()),
+                    td, wx, wz, u, v, wy, cliffGroup.transform, rng);
                 cliffCount++;
 
-                // Add 1–2 scree stones around the main boulder
-                int clusterExtra = rng.Next(1, 3);
-                for (int k = 0; k < clusterExtra && cliffCount < targetCliff; k++)
+                int extra = rng.Next(1, 3);
+                for (int k = 0; k < extra && cliffCount < targetCliff; k++)
                 {
-                    float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
-                    float dist = Lerp(2.8f, 6.5f, (float)rng.NextDouble());
-                    float cx = wx + Mathf.Cos(ang) * dist;
-                    float cz = wz + Mathf.Sin(ang) * dist;
+                    float ca = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+                    float cd = Lerp(2.6f, 6.0f, (float)rng.NextDouble());
+                    float cx = wx + Mathf.Cos(ca) * cd;
+                    float cz = wz + Mathf.Sin(ca) * cd;
                     if (SamplePoint(terrain, td, origin, size, alphamaps, alphaW, alphaH, cx, cz,
-                            out float cu, out float cv, out float cwy, out float cslope, out float csand, out float _) &&
-                        cwy >= 25f && cwy <= 64f && cslope <= 40f && csand <= 0.20f &&
-                        spatial.TryInsert(cx, cz, 2.5f))
+                            out float cu, out float cv, out float cwy, out float cslope, out float csand) &&
+                        cwy >= 25f && cwy <= 66f && cslope <= 40f && csand <= 0.20f &&
+                        spatial.TryInsert(cx, cz, 2.4f))
                     {
-                        int cIdx = rng.NextDouble() < 0.6 ? 0 : 1;
-                        PlaceRock(prefabs[cIdx], specs[cIdx], Lerp(0.65f, 1.10f, (float)rng.NextDouble()),
-                            terrain, td, origin, size, cx, cz, cu, cv, cwy, cliffGroup.transform, rng);
+                        int cIdx = rng.NextDouble() < 0.5 ? 9 : 0;
+                        PlaceRock(prefabs[cIdx], specs[cIdx], Lerp(0.65f, 1.05f, (float)rng.NextDouble()),
+                            td, cx, cz, cu, cv, cwy, cliffGroup.transform, rng);
                         cliffCount++;
                     }
                 }
             }
 
-            // --- C. Jungle & meadow accents (~50 rocks in small 2–3 rock outcrops) ---
-            int[] accentPool = { 0, 1, 3, 4 };
+            // --- C. Jungle mossy rock clusters along groves & trail edges (~65 rocks) ---
+            int[] junglePool = { 10, 11, 12, 13, 14, 5, 6, 0 };
             attempts = 0;
-            while (accentCount < targetAccent && attempts < 25000)
+            while (jungleCount < targetJungle && attempts < 30000)
             {
                 attempts++;
-                bool westJungle = rng.NextDouble() < 0.55;
-                float wx = westJungle ? Lerp(-460f, -65f, (float)rng.NextDouble()) : Lerp(20f, 465f, (float)rng.NextDouble());
-                float wz = Lerp(-455f, 155f, (float)rng.NextDouble());
-
-                if (IsHubClearing(wx, wz) || IsBridgeCorridor(wx, wz)) continue;
+                float wx = Lerp(-460f, -65f, (float)rng.NextDouble());
+                float wz = Lerp(-455f, 145f, (float)rng.NextDouble());
+                if (TerrainTreeGenerator.IsBridgeCorridor(wx, wz) || TerrainTreeGenerator.IsOnJungleTrail(wx, wz, 7.2f)) continue;
 
                 if (!SamplePoint(terrain, td, origin, size, alphamaps, alphaW, alphaH, wx, wz,
-                        out float u, out float v, out float wy, out float slope, out float sandW, out float rockW))
+                        out float u, out float v, out float wy, out float slope, out float sandW))
                     continue;
+                if (wy < 20.0f || wy > 52f || slope > 26f || sandW > 0.20f) continue;
 
-                if (wy < 20.5f || wy > 50f) continue;
-                if (slope > 26f || sandW > 0.15f) continue;
+                // Favor trail borders & grove pockets
+                float tdDist = TerrainTreeGenerator.DistanceToJungleTrail(wx, wz);
+                if (tdDist > 26f && rng.NextDouble() > 0.45) continue;
 
-                if (!spatial.TryInsert(wx, wz, 14.0f)) continue;
+                if (!spatial.TryInsert(wx, wz, 11.0f)) continue;
+                int mainIdx = Pick(rng, junglePool);
+                PlaceRock(prefabs[mainIdx], specs[mainIdx], Lerp(0.85f, 1.25f, (float)rng.NextDouble()),
+                    td, wx, wz, u, v, wy, jungleGroup.transform, rng);
+                jungleCount++;
 
-                int mainIdx = Pick(rng, accentPool);
-                PlaceRock(prefabs[mainIdx], specs[mainIdx], Lerp(0.80f, 1.25f, (float)rng.NextDouble()),
-                    terrain, td, origin, size, wx, wz, u, v, wy, accentGroup.transform, rng);
-                accentCount++;
-
-                int outcropExtra = rng.Next(1, 3); // 2–3 rock outcrop total
-                for (int k = 0; k < outcropExtra && accentCount < targetAccent; k++)
+                int extra = rng.Next(1, 3);
+                for (int k = 0; k < extra && jungleCount < targetJungle; k++)
                 {
-                    float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
-                    float dist = Lerp(2.0f, 4.5f, (float)rng.NextDouble());
-                    float cx = wx + Mathf.Cos(ang) * dist;
-                    float cz = wz + Mathf.Sin(ang) * dist;
-                    if (!IsHubClearing(cx, cz) && !IsBridgeCorridor(cx, cz) &&
+                    float ca = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+                    float cd = Lerp(1.9f, 4.2f, (float)rng.NextDouble());
+                    float cx = wx + Mathf.Cos(ca) * cd;
+                    float cz = wz + Mathf.Sin(ca) * cd;
+                    if (!TerrainTreeGenerator.IsOnJungleTrail(cx, cz, 7.0f) &&
                         SamplePoint(terrain, td, origin, size, alphamaps, alphaW, alphaH, cx, cz,
-                            out float cu, out float cv, out float cwy, out float cslope, out float csand, out float _) &&
-                        cwy >= 20.0f && cslope <= 28f && csand <= 0.15f &&
-                        spatial.TryInsert(cx, cz, 2.0f))
+                            out float cu, out float cv, out float cwy, out float cslope, out float csand) &&
+                        cwy >= 19.5f && cslope <= 28f && csand <= 0.20f &&
+                        spatial.TryInsert(cx, cz, 1.9f))
                     {
-                        int cIdx = rng.NextDouble() < 0.65 ? 0 : 4;
-                        PlaceRock(prefabs[cIdx], specs[cIdx], Lerp(0.55f, 0.95f, (float)rng.NextDouble()),
-                            terrain, td, origin, size, cx, cz, cu, cv, cwy, accentGroup.transform, rng);
-                        accentCount++;
+                        int cIdx = Pick(rng, smallMossy);
+                        PlaceRock(prefabs[cIdx], specs[cIdx], Lerp(0.55f, 0.90f, (float)rng.NextDouble()),
+                            td, cx, cz, cu, cv, cwy, jungleGroup.transform, rng);
+                        jungleCount++;
+                    }
+                }
+            }
+
+            // --- D. East & South-East Meadow grove skirt rocks (~40 rocks, Hub interior open) ---
+            int[] meadowPool = { 0, 4, 5, 9, 10, 12 };
+            attempts = 0;
+            while (meadowCount < targetMeadow && attempts < 20000)
+            {
+                attempts++;
+                float wx = Lerp(15f, 465f, (float)rng.NextDouble());
+                float wz = Lerp(-455f, 165f, (float)rng.NextDouble());
+                if (TerrainTreeGenerator.IsHubClearing(wx, wz, 2f) || TerrainTreeGenerator.IsBridgeCorridor(wx, wz)) continue;
+
+                if (!SamplePoint(terrain, td, origin, size, alphamaps, alphaW, alphaH, wx, wz,
+                        out float u, out float v, out float wy, out float slope, out float sandW))
+                    continue;
+                if (wy < 20.5f || wy > 42f || slope > 24f || sandW > 0.15f) continue;
+
+                if (!spatial.TryInsert(wx, wz, 15.0f)) continue;
+                int mainIdx = Pick(rng, meadowPool);
+                PlaceRock(prefabs[mainIdx], specs[mainIdx], Lerp(0.75f, 1.15f, (float)rng.NextDouble()),
+                    td, wx, wz, u, v, wy, meadowGroup.transform, rng);
+                meadowCount++;
+
+                if (meadowCount < targetMeadow && rng.NextDouble() < 0.65)
+                {
+                    float ca = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+                    float cd = Lerp(1.8f, 3.8f, (float)rng.NextDouble());
+                    float cx = wx + Mathf.Cos(ca) * cd;
+                    float cz = wz + Mathf.Sin(ca) * cd;
+                    if (!TerrainTreeGenerator.IsHubClearing(cx, cz, 2f) &&
+                        SamplePoint(terrain, td, origin, size, alphamaps, alphaW, alphaH, cx, cz,
+                            out float cu, out float cv, out float cwy, out float cslope, out float csand) &&
+                        cwy >= 20.0f && cslope <= 25f &&
+                        spatial.TryInsert(cx, cz, 1.8f))
+                    {
+                        int cIdx = Pick(rng, smallMossy);
+                        PlaceRock(prefabs[cIdx], specs[cIdx], Lerp(0.50f, 0.85f, (float)rng.NextDouble()),
+                            td, cx, cz, cu, cv, cwy, meadowGroup.transform, rng);
+                        meadowCount++;
                     }
                 }
             }
@@ -275,8 +327,9 @@ namespace OpenWorldCar.EditorTools
             {
                 RiverbankCount = riverCount,
                 CliffBaseCount = cliffCount,
-                AccentCount = accentCount,
-                TotalCount = riverCount + cliffCount + accentCount,
+                JungleCount = jungleCount,
+                MeadowCount = meadowCount,
+                TotalCount = riverCount + cliffCount + jungleCount + meadowCount,
             };
         }
 
@@ -291,14 +344,13 @@ namespace OpenWorldCar.EditorTools
             Terrain terrain, TerrainData td, Vector3 origin, Vector3 size,
             float[,,] alphamaps, int alphaW, int alphaH,
             float wx, float wz,
-            out float u, out float v, out float wy, out float slope, out float sandW, out float rockW)
+            out float u, out float v, out float wy, out float slope, out float sandW)
         {
             u = (wx - origin.x) / size.x;
             v = (wz - origin.z) / size.z;
             wy = 0f;
             slope = 90f;
             sandW = 0f;
-            rockW = 0f;
             if (u < 0.015f || u > 0.985f || v < 0.015f || v > 0.985f) return false;
 
             wy = terrain.SampleHeight(new Vector3(wx, 0f, wz)) + origin.y;
@@ -308,53 +360,58 @@ namespace OpenWorldCar.EditorTools
                 int ax = Mathf.Clamp(Mathf.FloorToInt(u * alphaW), 0, alphaW - 1);
                 int az = Mathf.Clamp(Mathf.FloorToInt(v * alphaH), 0, alphaH - 1);
                 sandW = alphamaps[az, ax, 1];
-                rockW = alphamaps.GetLength(2) > 2 ? alphamaps[az, ax, 2] : 0f;
             }
             return true;
         }
 
-        static bool IsHubClearing(float wx, float wz)
-        {
-            float dx = (wx - 155f) / 70f;
-            float dz = (wz - 15f) / 75f;
-            return dx * dx + dz * dz < 1.0f;
-        }
-
-        static bool IsBridgeCorridor(float wx, float wz)
-        {
-            if (Mathf.Abs(wz - 0f) < 18f && wx > -105f && wx < 10f) return true;
-            if (Mathf.Abs(wz - (-250f)) < 18f && wx > -35f && wx < 85f) return true;
-            return false;
-        }
-
         static void PlaceRock(
             GameObject prefab, RockSpec spec, float scaleMul,
-            Terrain terrain, TerrainData td, Vector3 origin, Vector3 size,
-            float wx, float wz, float u, float v, float groundY,
+            TerrainData td, float wx, float wz, float u, float v, float groundY,
             Transform parent, System.Random rng)
         {
             var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
             if (inst == null) return;
 
-            // Keep Static Batching OFF so GPU instancing stays active on mobile
+            // Keep Static Batching OFF so GPU instancing stays active on mobile, and allow moss decals on rocks
             SetStaticRecursive(inst, 0);
+            int decalLayer = RenderingLayerMask.NameToRenderingLayer("Receive Decals");
+            if (decalLayer >= 0)
+            {
+                uint mask = (1u << 0) | (1u << decalLayer);
+                foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+                    r.renderingLayerMask = mask;
+            }
 
             float baseScale = Lerp(spec.MinScale, spec.MaxScale, (float)rng.NextDouble()) * scaleMul;
-            float sx = baseScale * Lerp(0.88f, 1.15f, (float)rng.NextDouble());
-            float sy = baseScale * Lerp(0.82f, 1.12f, (float)rng.NextDouble());
-            float sz = baseScale * Lerp(0.88f, 1.15f, (float)rng.NextDouble());
+            float sx = baseScale * Lerp(0.88f, 1.14f, (float)rng.NextDouble());
+            float sy = baseScale * Lerp(0.82f, 1.10f, (float)rng.NextDouble());
+            float sz = baseScale * Lerp(0.88f, 1.14f, (float)rng.NextDouble());
             inst.transform.localScale = new Vector3(sx, sy, sz);
 
-            // Tilt slightly to match terrain normal + random yaw
             Vector3 normal = td.GetInterpolatedNormal(u, v);
             Vector3 up = Vector3.Slerp(Vector3.up, normal, 0.55f);
             float yaw = (float)(rng.NextDouble() * 360.0);
             inst.transform.rotation = Quaternion.FromToRotation(Vector3.up, up) * Quaternion.Euler(0f, yaw, 0f);
 
-            // Embed 25–35% deep into the terrain (accounting for prefab minY) so zero rocks float
+            // Embed 25–35% deep into the terrain (accounting for exact prefab minY) so zero rocks float
             float embedFrac = Lerp(0.25f, 0.35f, (float)rng.NextDouble());
             float pivotY = groundY - (spec.MinY + spec.Height * embedFrac) * sy;
             inst.transform.position = new Vector3(wx, pivotY, wz);
+
+            // Strip heavy MeshColliders on Pizza&Games rocks; add lightweight SphereCollider only on medium/large boulders
+            if (spec.StripMeshCollider)
+            {
+                foreach (var mc in inst.GetComponentsInChildren<MeshCollider>(true))
+                    Object.DestroyImmediate(mc);
+
+                float worldH = spec.Height * sy;
+                if (spec.AddPrimitiveColliderIfLarge && worldH >= 1.4f)
+                {
+                    var sc = inst.AddComponent<SphereCollider>();
+                    sc.center = new Vector3(0f, spec.MinY + spec.Height * 0.45f, 0f);
+                    sc.radius = Mathf.Max(0.45f, spec.Height * 0.38f);
+                }
+            }
         }
 
         static void SetStaticRecursive(GameObject go, StaticEditorFlags flags)
@@ -371,7 +428,7 @@ namespace OpenWorldCar.EditorTools
         sealed class SpatialGrid
         {
             readonly float invCell;
-            readonly Dictionary<long, List<Vector2>> cells = new Dictionary<long, List<Vector2>>(512);
+            readonly Dictionary<long, List<Vector2>> cells = new Dictionary<long, List<Vector2>>(1024);
 
             public SpatialGrid(float cellSize) { invCell = 1f / cellSize; }
             static long Key(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;

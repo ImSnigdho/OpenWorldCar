@@ -50,7 +50,6 @@ namespace OpenWorldCar.World
         [SerializeField] private float safeDryHeightMargin = 1.8f; // >= 16.30 m
 
         private Rigidbody rb;
-        private Terrain cachedTerrain;
         private MaterialPropertyBlock headPropBlock;
         private MaterialPropertyBlock tailPropBlock;
         private int emissionColorId;
@@ -95,7 +94,6 @@ namespace OpenWorldCar.World
             rb.centerOfMass = centerOfMassOffset;
             baseLinearDamping = rb.linearDamping;
             baseAngularDamping = rb.angularDamping;
-            cachedTerrain = Terrain.activeTerrain;
             headPropBlock = new MaterialPropertyBlock();
             tailPropBlock = new MaterialPropertyBlock();
             emissionColorId = Shader.PropertyToID("_EmissionColor");
@@ -225,15 +223,27 @@ namespace OpenWorldCar.World
         /// </summary>
         public void ResetCar()
         {
-            if (cachedTerrain == null) cachedTerrain = Terrain.activeTerrain;
-
             Vector3 pos = transform.position;
-            float groundY = SampleGroundY(pos);
-            bool inRiverOrLow = isSubmerged || isDeeplySubmerged || groundY < (waterLevelY + 1.2f);
+            bool hasGround = WorldTerrainHelper.TrySampleHeight(pos, out float groundY, out _);
+            if (!hasGround)
+            {
+                // Fell outside loaded world tiles -> safely recover to last safe dry pose or Hub
+                if (hasSafeDryPose && IsPoseDryAndSafe(lastSafeDryPos))
+                {
+                    float safeGY = SampleGroundY(lastSafeDryPos);
+                    ApplyTeleport(new Vector3(lastSafeDryPos.x, safeGY + 0.65f, lastSafeDryPos.z), lastSafeDryRot);
+                    return;
+                }
+                RespawnAtHub();
+                return;
+            }
+
+            bool inActiveWater = IsInsideActiveWaterArea(pos);
+            bool inRiverOrLow = isSubmerged || isDeeplySubmerged || (inActiveWater && groundY < (waterLevelY + 1.2f));
 
             if (!inRiverOrLow)
             {
-                // Dry upright in place preserving true horizontal forward heading
+                // Dry upright in place on the current tile preserving true horizontal forward heading
                 Quaternion uprightRot = FlattenHeading(transform.forward, transform.up);
                 Vector3 uprightPos = new Vector3(pos.x, groundY + 0.90f, pos.z);
                 ApplyTeleport(uprightPos, uprightRot);
@@ -249,7 +259,7 @@ namespace OpenWorldCar.World
                 return;
             }
 
-            // Fallback 1: radial scan outward for nearest dry, moderately flat terrain point
+            // Fallback 1: radial scan outward across any loaded tile for nearest dry, moderately flat terrain point
             if (TryFindNearestDryBank(pos, out Vector3 bankPos, out Quaternion bankRot))
             {
                 ApplyTeleport(bankPos, bankRot);
@@ -263,7 +273,6 @@ namespace OpenWorldCar.World
         /// <summary>Instantly respawns the vehicle at the initial Flower Garden Hub pose (Shift+R / Hub button).</summary>
         public void RespawnAtHub()
         {
-            if (cachedTerrain == null) cachedTerrain = Terrain.activeTerrain;
             float gy = SampleGroundY(initialSpawnPos);
             Vector3 hubPos = new Vector3(initialSpawnPos.x, gy + 0.55f, initialSpawnPos.z);
             ApplyTeleport(hubPos, initialSpawnRot);
@@ -345,9 +354,12 @@ namespace OpenWorldCar.World
 
         private bool IsPoseDryAndSafe(Vector3 pos)
         {
-            float groundY = SampleGroundY(pos);
-            if (groundY < waterLevelY + safeDryHeightMargin) return false;
-            if (pos.y < waterLevelY + safeDryHeightMargin - 0.3f) return false;
+            if (!WorldTerrainHelper.TrySampleHeight(pos, out float groundY, out _)) return false;
+            if (IsInsideActiveWaterArea(pos))
+            {
+                if (groundY < waterLevelY + safeDryHeightMargin) return false;
+                if (pos.y < waterLevelY + safeDryHeightMargin - 0.3f) return false;
+            }
             return SampleSlopeDeg(pos) < 25f;
         }
 
@@ -355,11 +367,6 @@ namespace OpenWorldCar.World
         {
             foundPos = initialSpawnPos;
             foundRot = initialSpawnRot;
-            if (cachedTerrain == null) cachedTerrain = Terrain.activeTerrain;
-            if (cachedTerrain == null) return false;
-
-            Vector3 origin = cachedTerrain.transform.position;
-            Vector3 size = cachedTerrain.terrainData.size;
             const int angleSteps = 16;
 
             for (float radius = 12f; radius <= 120f; radius += 8f)
@@ -372,15 +379,10 @@ namespace OpenWorldCar.World
                         0f,
                         fromPos.z + Mathf.Sin(rad) * radius);
 
-                    if (candidate.x < origin.x + 12f || candidate.x > origin.x + size.x - 12f ||
-                        candidate.z < origin.z + 12f || candidate.z > origin.z + size.z - 12f)
-                        continue;
-
-                    float gy = SampleGroundY(candidate);
+                    if (!WorldTerrainHelper.TrySampleHeight(candidate, out float gy, out _)) continue;
                     if (gy < waterLevelY + 2.0f) continue;
                     if (SampleSlopeDeg(candidate) >= 25f) continue;
 
-                    // Orient outward toward dry land away from the river trough
                     Vector3 outward = new Vector3(candidate.x - fromPos.x, 0f, candidate.z - fromPos.z);
                     foundPos = new Vector3(candidate.x, gy + 0.65f, candidate.z);
                     foundRot = outward.sqrMagnitude > 0.01f
@@ -403,22 +405,21 @@ namespace OpenWorldCar.World
             return Quaternion.LookRotation(flatFwd.normalized, Vector3.up);
         }
 
+        private bool IsInsideActiveWaterArea(Vector3 worldPos)
+        {
+            if (underwaterController != null)
+                return underwaterController.IsPointInsideRiverChannel(worldPos);
+            return worldPos.x >= -500f && worldPos.x <= 500f && worldPos.z >= -500f && worldPos.z <= 500f;
+        }
+
         private float SampleGroundY(Vector3 worldPos)
         {
-            if (cachedTerrain == null) cachedTerrain = Terrain.activeTerrain;
-            if (cachedTerrain == null) return worldPos.y;
-            return cachedTerrain.SampleHeight(worldPos) + cachedTerrain.transform.position.y;
+            return WorldTerrainHelper.SampleHeight(worldPos, worldPos.y);
         }
 
         private float SampleSlopeDeg(Vector3 worldPos)
         {
-            if (cachedTerrain == null) cachedTerrain = Terrain.activeTerrain;
-            if (cachedTerrain == null) return 0f;
-            Vector3 origin = cachedTerrain.transform.position;
-            Vector3 size = cachedTerrain.terrainData.size;
-            float u = Mathf.Clamp01((worldPos.x - origin.x) / size.x);
-            float v = Mathf.Clamp01((worldPos.z - origin.z) / size.z);
-            return cachedTerrain.terrainData.GetSteepness(u, v);
+            return WorldTerrainHelper.TrySampleSlopeDeg(worldPos, out float slope, out _) ? slope : 0f;
         }
 
         private void SyncAutoHeadlights(bool force)
@@ -488,8 +489,9 @@ namespace OpenWorldCar.World
             if (rb == null) rb = GetComponent<Rigidbody>();
             if (rb == null) return;
             Vector3 pos = transform.position;
-            float groundY = SampleGroundY(pos);
-            bool inRiver = groundY < waterLevelY - 0.10f;
+            bool inRiver = IsInsideActiveWaterArea(pos) &&
+                           WorldTerrainHelper.TrySampleHeight(pos, out float groundY, out _) &&
+                           groundY < waterLevelY - 0.10f;
 
             float submergeDepth = inRiver ? Mathf.Max(0f, waterLevelY - pos.y) : 0f;
             if (submergeDepth > 0.05f)

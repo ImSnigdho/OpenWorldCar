@@ -15,7 +15,6 @@ namespace OpenWorldCar.World
         [SerializeField] private float heightAboveTerrain = 2.6f;
 
         private Camera cachedCamera;
-        private Terrain cachedTerrain;
         private Material runtimeMat;
         private int baseColorId;
 
@@ -52,10 +51,8 @@ namespace OpenWorldCar.World
             if (cachedCamera == null) return;
 
             Vector3 target = cachedCamera.transform.position + cachedCamera.transform.forward * followForwardOffset;
-            if (cachedTerrain == null) cachedTerrain = Terrain.activeTerrain;
-            if (cachedTerrain != null)
+            if (WorldTerrainHelper.TrySampleHeight(target, out float gy, out _))
             {
-                float gy = cachedTerrain.SampleHeight(target) + cachedTerrain.transform.position.y;
                 target.y = Mathf.Max(gy + heightAboveTerrain, 16.5f);
             }
             transform.position = target;

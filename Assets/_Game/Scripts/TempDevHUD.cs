@@ -162,19 +162,27 @@ namespace OpenWorldCar.World
                     submergedPromptRoot.SetActive(showSub);
             }
 
-            // Speed & Biome telemetry
+            // Speed & Biome telemetry (4 km x 4 km aware)
             if (telemetryText != null)
             {
                 int kmh = carController != null ? Mathf.RoundToInt(carController.SpeedKmh) : 0;
-                string biome = "Valley";
-                if (biomeFog != null)
-                {
-                    Vector3 refPos = followCamera != null ? followCamera.transform.position
-                                   : (carController != null ? carController.transform.position : Vector3.zero);
-                    if (biomeFog.ComputeJungleFactor(refPos) > 0.35f) biome = "Jungle";
-                }
+                Vector3 refPos = followCamera != null ? followCamera.transform.position
+                               : (carController != null ? carController.transform.position : Vector3.zero);
+                string biome = ResolveBiomeLabel(refPos);
                 telemetryText.text = $"{kmh,3} km/h   |   Biome: {biome}   |   WASD Drive · Shift Boost · Space Brake · L Lights · F FreeCam · R Recover · Shift+R Hub";
             }
+        }
+
+        private string ResolveBiomeLabel(Vector3 pos)
+        {
+            if (pos.z > 1450f) return "Alpine Peaks";
+            if (pos.z < -500f) return "River Delta";
+            if (pos.x > 1450f) return "Red-Rock Canyon";
+            if (pos.x > 500f && pos.z > 500f) return "Pine Lake";
+            if (pos.x > 500f) return "Race Meadows";
+            if (pos.x < -500f) return "West Rainforest";
+            if (biomeFog != null && biomeFog.ComputeJungleFactor(pos) > 0.35f) return "Jungle";
+            return "Valley";
         }
 
         private static void ClearSelection()

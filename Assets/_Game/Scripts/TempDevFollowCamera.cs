@@ -22,6 +22,7 @@ namespace OpenWorldCar.World
         [SerializeField] private float positionDamping = 6.5f;
         [SerializeField] private float orbitSensitivity = 0.22f;
         [SerializeField] private float minGroundClearance = 1.0f;
+        [SerializeField] private float maxGroundLiftAboveCar = 4.5f;
 
         [Header("FreeCam Fly Settings")]
         [SerializeField] private float flySpeed = 42f;
@@ -94,13 +95,7 @@ namespace OpenWorldCar.World
             flatFwd.Normalize();
 
             Vector3 desiredPos = t.position - flatFwd * followDistance + Vector3.up * followHeight;
-            var terrain = Terrain.activeTerrain;
-            if (terrain != null)
-            {
-                float gy = terrain.SampleHeight(desiredPos) + terrain.transform.position.y;
-                if (desiredPos.y < gy + minGroundClearance)
-                    desiredPos.y = gy + minGroundClearance;
-            }
+            desiredPos = ApplySafeGroundClearance(desiredPos, t.position.y);
 
             transform.position = desiredPos;
             transform.LookAt(t.position + Vector3.up * lookAheadHeight);
@@ -118,7 +113,7 @@ namespace OpenWorldCar.World
             {
                 Vector2 delta = mouse.delta.ReadValue();
                 orbitYawOffset += delta.x * orbitSensitivity;
-                orbitPitchOffset = Mathf.Clamp(orbitPitchOffset - delta.y * orbitSensitivity, -12f, 55f);
+                orbitPitchOffset = Mathf.Clamp(orbitPitchOffset - delta.y * orbitSensitivity, -10f, 45f);
             }
             else if (targetCar.SpeedKmh > 4f)
             {
@@ -128,23 +123,37 @@ namespace OpenWorldCar.World
             }
 #endif
 
-            Quaternion orbitRot = Quaternion.Euler(orbitPitchOffset, t.eulerAngles.y + orbitYawOffset, 0f);
+            Vector3 flatFwd = Vector3.ProjectOnPlane(t.forward, Vector3.up);
+            float carYaw = flatFwd.sqrMagnitude > 0.001f
+                ? Mathf.Atan2(flatFwd.x, flatFwd.z) * Mathf.Rad2Deg
+                : t.eulerAngles.y;
+
+            Quaternion orbitRot = Quaternion.Euler(orbitPitchOffset, carYaw + orbitYawOffset, 0f);
             Vector3 desiredPos = t.position + Vector3.up * followHeight - (orbitRot * Vector3.forward) * followDistance;
 
-            // Ground clearance check so camera never clips underground
-            var terrain = Terrain.activeTerrain;
-            if (terrain != null)
-            {
-                float gy = terrain.SampleHeight(desiredPos) + terrain.transform.position.y;
-                if (desiredPos.y < gy + minGroundClearance)
-                    desiredPos.y = gy + minGroundClearance;
-            }
+            // Multi-terrain ground clearance (never clamps onto MainTerrain's distant edge height!)
+            desiredPos = ApplySafeGroundClearance(desiredPos, t.position.y);
 
             float lerpT = 1f - Mathf.Exp(-positionDamping * Time.deltaTime);
             transform.position = Vector3.Lerp(transform.position, desiredPos, lerpT);
 
             Vector3 lookTarget = t.position + Vector3.up * lookAheadHeight;
             transform.LookAt(lookTarget);
+        }
+
+        private Vector3 ApplySafeGroundClearance(Vector3 desiredPos, float carY)
+        {
+            if (WorldTerrainHelper.TrySampleHeight(desiredPos, out float gy, out _))
+            {
+                float minY = gy + minGroundClearance;
+                if (desiredPos.y < minY)
+                {
+                    // Cap vertical lift above car so steep ledges hug smoothly instead of snapping to a 90° top-down view
+                    float maxAllowedY = carY + followHeight + maxGroundLiftAboveCar;
+                    desiredPos.y = Mathf.Min(minY, maxAllowedY);
+                }
+            }
+            return desiredPos;
         }
 
         private void UpdateFreeCam()

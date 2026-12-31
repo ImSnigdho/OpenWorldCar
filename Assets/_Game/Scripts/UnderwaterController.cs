@@ -18,6 +18,8 @@ namespace OpenWorldCar.World
         [SerializeField] private float enterOffset = 0.05f;
         [SerializeField] private float exitOffset = 0.07f; // 0.12 m total hysteresis prevents surface flicker
         [SerializeField] private float channelMargin = 0.15f;
+        [Tooltip("Active water XZ bounds (Tile_1_1 RiverWater). Expand when outer river/lake/ocean water meshes are added.")]
+        [SerializeField] private Vector4 activeWaterBoundsXZ = new Vector4(-500f, 500f, -500f, 500f); // minX, maxX, minZ, maxZ
 
         [Header("Underwater Fog (Scaled Darker at Evening/Night)")]
         [SerializeField] private Color daytimeUnderwaterFogColor = new Color(0.11f, 0.34f, 0.40f, 1f);
@@ -123,14 +125,13 @@ namespace OpenWorldCar.World
 
         public bool IsPointInsideRiverChannel(Vector3 worldPos)
         {
-            if (targetTerrain == null) return true;
-            Vector3 origin = targetTerrain.transform.position;
-            Vector3 size = targetTerrain.terrainData.size;
-            if (worldPos.x < origin.x || worldPos.x > origin.x + size.x ||
-                worldPos.z < origin.z || worldPos.z > origin.z + size.z)
+            // Prevent false underwater fog in dry outer tile basins (e.g., Pine Lake / South Delta) before water meshes exist there
+            if (worldPos.x < activeWaterBoundsXZ.x || worldPos.x > activeWaterBoundsXZ.y ||
+                worldPos.z < activeWaterBoundsXZ.z || worldPos.z > activeWaterBoundsXZ.w)
                 return false;
 
-            float groundY = targetTerrain.SampleHeight(worldPos) + origin.y;
+            if (!WorldTerrainHelper.TrySampleHeight(worldPos, out float groundY, out _))
+                return false;
             return groundY < waterY - channelMargin;
         }
 

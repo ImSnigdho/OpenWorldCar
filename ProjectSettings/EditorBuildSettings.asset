@@ -6,7 +6,52 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/SampleScene.unity
-    guid: 99c9720ab356a0642a771bea13969a05
+    path: Assets/_World/Scenes/MainTerrain.unity
+    guid: 8b42654045d241d49b427fd235f5fe8b
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_0_0.unity
+    guid: 93a765bc11d738042b671605b4965ee3
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_0_1.unity
+    guid: 37e1b51c702d89d488282936833b3bc7
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_0_2.unity
+    guid: 6ee5a74ada35ac844a5214ce2b7fee03
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_0_3.unity
+    guid: 056ac98f083bbc342a61d955d59af570
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_1_0.unity
+    guid: 036a57620b52664478fcfb65decade8d
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_1_2.unity
+    guid: d3b4602a7b40f0546bba7d228e0b02fa
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_1_3.unity
+    guid: cfad234e401052a4fa504d880c32eccf
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_2_0.unity
+    guid: 88db199c8f280f04fabb1378d7c8148d
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_2_1.unity
+    guid: 6e9f6cdab7f87a241b6591e3b4b4e0f8
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_2_2.unity
+    guid: 2e57c0a2e8d7caf418b5714c730dc259
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_2_3.unity
+    guid: e7896aff662477e4ba333dc26742c80f
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_3_0.unity
+    guid: 5fdb2f6a554826c4f86dc070aff4015e
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_3_1.unity
+    guid: cdbd3bb5579d47e459f82c632eb4a0a4
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_3_2.unity
+    guid: e1fa4bb215ea20c49aa87ef16f785171
+  - enabled: 1
+    path: Assets/_World/Tiles/Scenes/Tile_3_3.unity
+    guid: c84a0fc8b0534ed44ac86c72bf425764
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

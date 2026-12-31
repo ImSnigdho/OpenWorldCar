@@ -44,9 +44,9 @@ namespace OpenWorldCar.EditorTools
             new DetailSpec { Label = "Flower_White",    Path = "Assets/ALP_Assets/GrassFlowersFREE/Textures/GrassFlowers/grassFlower07.tga", IsMesh = false, MinWidth = 0.85f, MaxWidth = 1.35f, MinHeight = 0.60f, MaxHeight = 1.05f, HealthyColor = Color.white, DryColor = new Color(0.94f, 0.94f, 0.92f, 1f) },
             new DetailSpec { Label = "Flower_Yellow",   Path = "Assets/ALP_Assets/GrassFlowersFREE/Textures/GrassFlowers/grassFlower08.tga", IsMesh = false, MinWidth = 0.85f, MaxWidth = 1.35f, MinHeight = 0.60f, MaxHeight = 1.05f, HealthyColor = Color.white, DryColor = new Color(0.95f, 0.95f, 0.86f, 1f) },
 
-            // 10..11: Low-poly 3D GPU-instanced URP foliage prefabs (Terrain Asset Pack)
-            new DetailSpec { Label = "Fern_3D", Path = "Assets/Terrain Asset Pack/Prefabs/Fern_A.prefab", IsMesh = true, MinWidth = 0.85f, MaxWidth = 1.45f, MinHeight = 0.80f, MaxHeight = 1.40f, HealthyColor = Color.white, DryColor = new Color(0.88f, 0.92f, 0.80f, 1f) },
-            new DetailSpec { Label = "Bush_3D", Path = "Assets/Terrain Asset Pack/Prefabs/Bush_B.prefab", IsMesh = true, MinWidth = 0.90f, MaxWidth = 1.55f, MinHeight = 0.85f, MaxHeight = 1.45f, HealthyColor = Color.white, DryColor = new Color(0.88f, 0.92f, 0.80f, 1f) },
+            // 10..11: Low-poly 3D GPU-instanced URP foliage prefabs (Terrain Asset Pack — scaled up for rich jungle floor cover)
+            new DetailSpec { Label = "Fern_3D", Path = "Assets/Terrain Asset Pack/Prefabs/Fern_A.prefab", IsMesh = true, MinWidth = 1.25f, MaxWidth = 2.15f, MinHeight = 1.15f, MaxHeight = 2.05f, HealthyColor = new Color(0.76f, 0.88f, 0.68f, 1f), DryColor = new Color(0.68f, 0.78f, 0.58f, 1f) },
+            new DetailSpec { Label = "Bush_3D", Path = "Assets/Terrain Asset Pack/Prefabs/Bush_B.prefab", IsMesh = true, MinWidth = 1.20f, MaxWidth = 2.00f, MinHeight = 1.10f, MaxHeight = 1.85f, HealthyColor = new Color(0.78f, 0.88f, 0.70f, 1f), DryColor = new Color(0.70f, 0.78f, 0.60f, 1f) },
         };
 
         public struct Result
@@ -271,28 +271,38 @@ namespace OpenWorldCar.EditorTools
                         continue;
                     }
 
-                    // --- 3. West & South-West Jungle Basin (lush ferns, low bushes, taller grass) ---
-                    if (wx < -55f && wy < 58f && wz < 165f)
+                    // --- 3. West & South-West Jungle Basin (Layer C: dense lush ferns, low bushes & taller grass hiding olive terrain) ---
+                    if (wx < -50f && wy < 58f && wz < 165f)
                     {
+                        float trailDist = TerrainTreeGenerator.DistanceToJungleTrail(wx, wz);
+                        bool onTrailCenter = trailDist < 4.8f;
+
                         float nCluster = Mathf.PerlinNoise(wx * 0.025f + ox1, wz * 0.025f + oz1);
                         float nFine = Mathf.PerlinNoise(wx * 0.085f + ox2, wz * 0.085f + oz2);
-                        bool dampHollow = wy < 32f;
+                        bool dampHollow = wy < 34f;
 
-                        if (nCluster > 0.26f)
+                        if (onTrailCenter)
                         {
-                            int g1 = Mathf.Clamp(Mathf.RoundToInt((nCluster - 0.20f) * 4.5f), 1, 3);
-                            int g2 = nFine > 0.42f ? (dampHollow ? 3 : 2) : 1;
+                            // Keep drivable jungle trails lightly grassy so the winding path reads clearly
+                            if (nFine > 0.58f) layers[0][zi, xi] = 1;
+                            jungleCells++;
+                        }
+                        else if (nCluster > 0.14f)
+                        {
+                            // Thick lush floor cover off-trail & along grove/trail borders
+                            int g1 = Mathf.Clamp(Mathf.RoundToInt((nCluster - 0.08f) * 5.2f), 2, 4);
+                            int g2 = nFine > 0.28f ? (dampHollow ? 4 : 3) : 2;
                             layers[0][zi, xi] = g1;
                             layers[1][zi, xi] = g2;
 
-                            // Clustered 3D Ferns (1–2) in lush pockets & hollows
-                            if (nCluster > 0.46f && nFine > 0.56f)
-                                layers[10][zi, xi] = (dampHollow && nFine > 0.78f) ? 2 : 1;
+                            // Generous clustered 3D Ferns (1–3) hiding bare ground in groves
+                            if (nCluster > 0.30f && nFine > 0.38f)
+                                layers[10][zi, xi] = (dampHollow && nFine > 0.68f) ? 3 : (nFine > 0.55f ? 2 : 1);
 
-                            // Low 3D Bushes (1) in denser jungle pockets
+                            // Low 3D Bushes (1–2) in denser jungle pockets & trail edges
                             float nBush = Mathf.PerlinNoise(wx * 0.075f + ox3, wz * 0.075f + oz3);
-                            if (nCluster > 0.54f && nBush > 0.79f && slope < 20f)
-                                layers[11][zi, xi] = 1;
+                            if (nCluster > 0.42f && nBush > 0.68f && slope < 22f)
+                                layers[11][zi, xi] = (nBush > 0.84f) ? 2 : 1;
 
                             jungleCells++;
                         }
