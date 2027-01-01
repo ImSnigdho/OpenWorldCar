@@ -43,25 +43,25 @@ namespace OpenWorldCar.EditorTools
             new PrototypeSpec { Path = "Assets/Forst/Conifers [BOTD]/Render Pipeline Support/URP/Prefabs/PF Conifer Medium BOTD URP.prefab", MinScale = 0.78f, MaxScale = 1.10f, YOffsetMeters = -0.28f, BendFactor = 0.18f },
             new PrototypeSpec { Path = "Assets/Forst/Conifers [BOTD]/Render Pipeline Support/URP/Prefabs/PF Conifer Tall BOTD URP.prefab",   MinScale = 0.70f, MaxScale = 0.98f, YOffsetMeters = -0.32f, BendFactor = 0.15f },
 
-            // 6..7: Realistic Tree URP Ash — generous interlocking broadleaf crowns (~13–19 m)
-            new PrototypeSpec { Path = "Assets/Realistic Tree/Prefabs/URP/Ash/Ash 1.prefab", MinScale = 1.70f, MaxScale = 2.40f, YOffsetMeters = -0.30f, BendFactor = 0.20f },
-            new PrototypeSpec { Path = "Assets/Realistic Tree/Prefabs/URP/Ash/Ash 4.prefab", MinScale = 1.80f, MaxScale = 2.55f, YOffsetMeters = -0.30f, BendFactor = 0.20f },
+            // 6..7: Terrain-native Realistic Tree URP Ash (root LODGroup + merged single-mesh LODs — fixes invisible-tree bug!)
+            new PrototypeSpec { Path = "Assets/_World/Prefabs/Trees/RT_Ash_1.prefab", MinScale = 1.70f, MaxScale = 2.40f, YOffsetMeters = -0.30f, BendFactor = 0.20f },
+            new PrototypeSpec { Path = "Assets/_World/Prefabs/Trees/RT_Ash_4.prefab", MinScale = 1.80f, MaxScale = 2.55f, YOffsetMeters = -0.30f, BendFactor = 0.20f },
 
-            // 8..9: Realistic Tree URP Birch — scaled to ~10–15 m
-            new PrototypeSpec { Path = "Assets/Realistic Tree/Prefabs/URP/Birch/Birch 1.prefab", MinScale = 1.90f, MaxScale = 2.65f, YOffsetMeters = -0.25f, BendFactor = 0.25f },
-            new PrototypeSpec { Path = "Assets/Realistic Tree/Prefabs/URP/Birch/Birch 5.prefab", MinScale = 2.25f, MaxScale = 3.00f, YOffsetMeters = -0.25f, BendFactor = 0.25f },
+            // 8..9: Terrain-native Realistic Tree URP Birch — scaled to ~10–15 m
+            new PrototypeSpec { Path = "Assets/_World/Prefabs/Trees/RT_Birch_1.prefab", MinScale = 1.90f, MaxScale = 2.65f, YOffsetMeters = -0.25f, BendFactor = 0.25f },
+            new PrototypeSpec { Path = "Assets/_World/Prefabs/Trees/RT_Birch_5.prefab", MinScale = 2.25f, MaxScale = 3.00f, YOffsetMeters = -0.25f, BendFactor = 0.25f },
 
-            // 10..11: Realistic Tree URP Chestnut — full interlocking crowns (~13–18 m)
-            new PrototypeSpec { Path = "Assets/Realistic Tree/Prefabs/URP/Chestnut/Chestnut 1.prefab", MinScale = 2.15f, MaxScale = 2.90f, YOffsetMeters = -0.30f, BendFactor = 0.18f },
-            new PrototypeSpec { Path = "Assets/Realistic Tree/Prefabs/URP/Chestnut/Chestnut 4.prefab", MinScale = 2.05f, MaxScale = 2.75f, YOffsetMeters = -0.30f, BendFactor = 0.18f },
+            // 10..11: Terrain-native Realistic Tree URP Chestnut — full interlocking crowns (~13–18 m)
+            new PrototypeSpec { Path = "Assets/_World/Prefabs/Trees/RT_Chestnut_1.prefab", MinScale = 2.15f, MaxScale = 2.90f, YOffsetMeters = -0.30f, BendFactor = 0.18f },
+            new PrototypeSpec { Path = "Assets/_World/Prefabs/Trees/RT_Chestnut_4.prefab", MinScale = 2.05f, MaxScale = 2.75f, YOffsetMeters = -0.30f, BendFactor = 0.18f },
 
-            // 12..13: Realistic Tree URP Spruce — scaled to ~10–16 m
-            new PrototypeSpec { Path = "Assets/Realistic Tree/Prefabs/URP/Spruce/Spruce 1.prefab", MinScale = 2.15f, MaxScale = 2.95f, YOffsetMeters = -0.28f, BendFactor = 0.18f },
-            new PrototypeSpec { Path = "Assets/Realistic Tree/Prefabs/URP/Spruce/Spruce 5.prefab", MinScale = 1.90f, MaxScale = 2.60f, YOffsetMeters = -0.28f, BendFactor = 0.18f },
+            // 12..13: Terrain-native Realistic Tree URP Spruce — scaled to ~10–16 m
+            new PrototypeSpec { Path = "Assets/_World/Prefabs/Trees/RT_Spruce_1.prefab", MinScale = 2.15f, MaxScale = 2.95f, YOffsetMeters = -0.28f, BendFactor = 0.18f },
+            new PrototypeSpec { Path = "Assets/_World/Prefabs/Trees/RT_Spruce_5.prefab", MinScale = 1.90f, MaxScale = 2.60f, YOffsetMeters = -0.28f, BendFactor = 0.18f },
 
-            // 14..15: Realistic Tree URP Weeping Willow — lush wide crowns (~12–17 m)
-            new PrototypeSpec { Path = "Assets/Realistic Tree/Prefabs/URP/Weeping Willow/Weeping_Willow 1.prefab", MinScale = 1.45f, MaxScale = 1.95f, YOffsetMeters = -0.35f, BendFactor = 0.25f },
-            new PrototypeSpec { Path = "Assets/Realistic Tree/Prefabs/URP/Weeping Willow/Weeping_Willow 4.prefab", MinScale = 1.15f, MaxScale = 1.60f, YOffsetMeters = -0.35f, BendFactor = 0.25f },
+            // 14..15: Terrain-native Realistic Tree URP Weeping Willow — lush wide crowns (~12–17 m)
+            new PrototypeSpec { Path = "Assets/_World/Prefabs/Trees/RT_Weeping_Willow_1.prefab", MinScale = 1.45f, MaxScale = 1.95f, YOffsetMeters = -0.35f, BendFactor = 0.25f },
+            new PrototypeSpec { Path = "Assets/_World/Prefabs/Trees/RT_Weeping_Willow_4.prefab", MinScale = 1.15f, MaxScale = 1.60f, YOffsetMeters = -0.35f, BendFactor = 0.25f },
 
             // 16..17: Rocks and Vegetation Pack Maples (Maple 1 has minY=+0.51 m so sink deeper)
             new PrototypeSpec { Path = "Assets/Rocks and Vegetation Pack/Prefabs/Maple Tree 1.prefab", MinScale = 1.85f, MaxScale = 2.55f, YOffsetMeters = -1.15f, BendFactor = 0.20f },

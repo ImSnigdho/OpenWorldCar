@@ -519,25 +519,41 @@ namespace OpenWorldCar.World
         private void OnCollisionEnter(Collision collision)
         {
             if (!logCollisions || collision == null || collision.collider == null) return;
-            if (collision.collider is TerrainCollider) return;
             float impactSpeed = collision.relativeVelocity.magnitude;
-            if (impactSpeed <= 2.0f) return;
+            if (impactSpeed <= 1.5f) return;
+
+            Collider col = collision.collider;
+            Vector3 hitPt = collision.contactCount > 0 ? collision.GetContact(0).point : col.bounds.center;
+
+            // Steep lateral/frontal TerrainCollider impact (NOT normal ground driving): identify nearest Terrain tree capsule!
+            if (col is TerrainCollider)
+            {
+                Vector3 hitNormal = collision.contactCount > 0 ? collision.GetContact(0).normal : Vector3.up;
+                if (hitNormal.y >= 0.65f) return; // normal terrain surface driving
+                if (Time.unscaledTime - lastCollisionLogTime < 0.35f) return;
+                lastCollisionLogTime = Time.unscaledTime;
+
+                var terrain = col.GetComponent<Terrain>();
+                string treeInfo = FindNearestTerrainTreeInfo(terrain, hitPt, 5.0f);
+                Debug.Log($"[CarCollision] Steep TerrainCollider impact on '{col.name}' | speed={impactSpeed:F1} m/s | normal={hitNormal} | hitPt={hitPt} | {treeInfo}", col.gameObject);
+                return;
+            }
+
             if (Time.unscaledTime - lastCollisionLogTime < 0.35f) return;
             lastCollisionLogTime = Time.unscaledTime;
 
-            Collider col = collision.collider;
             Transform tr = col.transform;
             string chain = tr.name;
             Transform cur = tr.parent;
             int depth = 0;
-            while (cur != null && depth < 5)
+            while (cur != null && depth < 6)
             {
                 chain = cur.name + "/" + chain;
                 cur = cur.parent;
                 depth++;
             }
 
-            // Check whether an enabled visible Renderer exists on this object, children, or immediate parent prop
+            // Check whether an enabled visible MeshRenderer exists on this object, children, or immediate parent prop
             Transform checkRoot = (tr.parent != null && tr.parent.parent != null) ? tr.parent : tr;
             bool hasVisibleRenderer = false;
             var rends = checkRoot.GetComponentsInChildren<Renderer>(false);
@@ -550,8 +566,45 @@ namespace OpenWorldCar.World
                 }
             }
 
-            Vector3 hitPt = collision.contactCount > 0 ? collision.GetContact(0).point : col.bounds.center;
             Debug.Log($"[CarCollision] Hit '{col.name}' | chain='{chain}' | type={col.GetType().Name} | speed={impactSpeed:F1} m/s | objPos={tr.position} | hitPt={hitPt} | visibleRendererNearby={hasVisibleRenderer}", col.gameObject);
+        }
+
+        private static string FindNearestTerrainTreeInfo(Terrain terrain, Vector3 hitPt, float maxRadius)
+        {
+            if (terrain == null || terrain.terrainData == null) return "nearestTree=NONE";
+            var td = terrain.terrainData;
+            var instances = td.treeInstances;
+            var protos = td.treePrototypes;
+            Vector3 tOrig = terrain.transform.position;
+            Vector3 tSize = td.size;
+
+            float bestSq = maxRadius * maxRadius;
+            int bestIdx = -1;
+            Vector3 bestWp = Vector3.zero;
+            for (int i = 0; i < instances.Length; i++)
+            {
+                var ti = instances[i];
+                float wx = tOrig.x + ti.position.x * tSize.x;
+                float wz = tOrig.z + ti.position.z * tSize.z;
+                float dx = wx - hitPt.x;
+                float dz = wz - hitPt.z;
+                float dSq = dx * dx + dz * dz;
+                if (dSq < bestSq)
+                {
+                    bestSq = dSq;
+                    bestIdx = i;
+                    bestWp = new Vector3(wx, tOrig.y + ti.position.y * tSize.y, wz);
+                }
+            }
+
+            if (bestIdx < 0) return $"nearestTree=NONE (within {maxRadius:F1}m)";
+            var found = instances[bestIdx];
+            var pref = (found.prototypeIndex >= 0 && found.prototypeIndex < protos.Length) ? protos[found.prototypeIndex].prefab : null;
+            var cap = pref != null ? pref.GetComponent<CapsuleCollider>() : null;
+            float capR = cap != null ? cap.radius * found.widthScale : -1f;
+            float capH = cap != null ? cap.height * found.heightScale : -1f;
+            bool renderable = pref != null && (pref.GetComponent<LODGroup>() != null || (pref.GetComponent<MeshRenderer>() != null && pref.GetComponent<MeshFilter>() != null));
+            return $"nearestTree=#{bestIdx} proto[{found.prototypeIndex}]='{(pref != null ? pref.name : "NULL")}' wp={bestWp} dist={Mathf.Sqrt(bestSq):F2}m scale=({found.widthScale:F2},{found.heightScale:F2}) capR={capR:F2}m capH={capH:F2}m terrainRenderable={renderable}";
         }
 
         private void SyncAllWheelVisuals()

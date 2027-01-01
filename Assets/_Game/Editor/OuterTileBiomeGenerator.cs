@@ -53,6 +53,15 @@ namespace OpenWorldCar.EditorTools
 
         public static string PopulateAllOuterTiles(int seed = DefaultSeed)
         {
+            var coords = new List<(int, int)>(15);
+            for (int tx = 0; tx < TileWorldGenerator.GridSize; tx++)
+            for (int tz = 0; tz < TileWorldGenerator.GridSize; tz++)
+                if (!(tx == 1 && tz == 1)) coords.Add((tx, tz));
+            return PopulateTileSubset(coords.ToArray(), seed);
+        }
+
+        public static string PopulateTileSubset((int tx, int tz)[] coords, int seed = DefaultSeed)
+        {
             var sb = new StringBuilder();
             TileWorldGenerator.UnloadOuterTiles();
 
@@ -85,27 +94,23 @@ namespace OpenWorldCar.EditorTools
 
             int grandTrees = 0, grandPalms = 0, grandRocks = 0, grandShrubs = 0, grandLogs = 0;
 
-            for (int tx = 0; tx < TileWorldGenerator.GridSize; tx++)
+            foreach (var (tx, tz) in coords)
             {
-                for (int tz = 0; tz < TileWorldGenerator.GridSize; tz++)
-                {
-                    if (tx == 1 && tz == 1) continue;
-                    int tileSeed = seed + tx * 997 + tz * 313;
-                    var res = PopulateSingleTile(tx, tz, tileSeed, treeSpecs, treeProtos, rockSpecs, rockPrefabs, shrubSpecs, shrubPrefabs, crackedPrefab, rockRenderMask);
-                    grandTrees  += res.trees;
-                    grandPalms  += res.palms;
-                    grandRocks  += res.rocks;
-                    grandShrubs += res.shrubs;
-                    grandLogs   += res.logs;
-                    sb.AppendLine($"  Tile_{tx}_{tz} ({res.biome,-19}): trees={res.trees,4} (palms={res.palms,3}), rocks={res.rocks,3}, shrubs={res.shrubs,3}, logs={res.logs,2}");
-                }
+                if (tx == 1 && tz == 1) continue;
+                int tileSeed = seed + tx * 997 + tz * 313;
+                var res = PopulateSingleTile(tx, tz, tileSeed, treeSpecs, treeProtos, rockSpecs, rockPrefabs, shrubSpecs, shrubPrefabs, crackedPrefab, rockRenderMask);
+                grandTrees  += res.trees;
+                grandPalms  += res.palms;
+                grandRocks  += res.rocks;
+                grandShrubs += res.shrubs;
+                grandLogs   += res.logs;
+                sb.AppendLine($"  Tile_{tx}_{tz} ({res.biome,-19}): trees={res.trees,4} (palms={res.palms,3}), rocks={res.rocks,3}, shrubs={res.shrubs,3}, logs={res.logs,2}");
             }
 
             AssetDatabase.SaveAssets();
             int mainTrees = mainTD.treeInstances.Length;
-            sb.Insert(0, $"=== BLOCK 7 OVERHAULED OUTER TILES (Mother-Tree Groves, 15 Tiles) ===\n" +
-                         $"Outer Totals: newTrees={grandTrees} (Coastal/Delta Palms={grandPalms}, Non-Coastal/Alpine/Canyon/Lake Palms=0), rocks={grandRocks}, shrubs/ferns={grandShrubs}, logs={grandLogs}\n" +
-                         $"Full 4x4 World Trees: {mainTrees + grandTrees} (MainTerrain={mainTrees} untouched + 15 Outer={grandTrees})\n");
+            sb.Insert(0, $"=== BLOCK 7 OUTER TILES POLISHED ({coords.Length} Tile(s)) ===\n" +
+                         $"Batch Totals: trees={grandTrees} (palms={grandPalms}), rocks={grandRocks}, shrubs/dryScrub={grandShrubs}, logs={grandLogs} (MainTerrain={mainTrees} untouched)\n");
             return sb.ToString();
         }
 
@@ -230,6 +235,58 @@ namespace OpenWorldCar.EditorTools
                         placed++;
                     }
                     if (placed >= 2) groveCenters.Add(new Vector2(wx, wz));
+                }
+            }
+
+            // =========================================================================
+            // 1B. PINE LAKE UPPER RIM CONIFER & POPLAR CROWN (Tile_2_2 ONLY — thicker rim woods, 0 on ramps/cliffs!)
+            // =========================================================================
+            if (tx == 2 && tz == 2)
+            {
+                int rimTarget = 220;
+                int rimPlaced = 0;
+                for (int att = 0; att < 5000 && rimPlaced < rimTarget && treeList.Count < targetTrees; att++)
+                {
+                    float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+                    float rad = Lerp(205f, 305f, (float)rng.NextDouble());
+                    float wx = TileWorldGenerator.PineLakeCenter.x + Mathf.Cos(ang) * rad;
+                    float wz = TileWorldGenerator.PineLakeCenter.y + Mathf.Sin(ang) * rad * 0.88f;
+                    if (TileWorldGenerator.IsOnPineLakeRamp(wx, wz, 7f) || IsHighwayCorridor(wx, wz)) continue;
+                    float u = (wx - originX) / 1000f;
+                    float v = (wz - originZ) / 1000f;
+                    if (u < 0.02f || u > 0.98f || v < 0.02f || v > 0.98f) continue;
+                    float wy = td.GetInterpolatedHeight(u, v);
+                    float sl = td.GetSteepness(u, v);
+                    if (wy < 31.0f || sl > 22.5f) continue; // Strictly grounded on upper rim plateau, zero cliff floaters!
+                    int ax = Mathf.Clamp(Mathf.FloorToInt(u * aw), 0, aw - 1);
+                    int az = Mathf.Clamp(Mathf.FloorToInt(v * ah), 0, ah - 1);
+                    if (alphamaps[az, ax, 1] > 0.40f) continue;
+
+                    // Cluster 3–6 crisp Forst Conifers / Hipernt Pines / Poplars along rim pockets
+                    int clump = rng.Next(3, 7);
+                    int made = 0;
+                    for (int k = 0; k < clump * 3 && made < clump && rimPlaced < rimTarget && treeList.Count < targetTrees; k++)
+                    {
+                        float ca = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+                        float cd = k == 0 ? 0f : Lerp(4.2f, 15.0f, (float)rng.NextDouble());
+                        float px = wx + Mathf.Cos(ca) * cd;
+                        float pz = wz + Mathf.Sin(ca) * cd;
+                        if (TileWorldGenerator.IsOnPineLakeRamp(px, pz, 6f) || IsHighwayCorridor(px, pz)) continue;
+                        float pu = (px - originX) / 1000f;
+                        float pv = (pz - originZ) / 1000f;
+                        if (pu < 0.02f || pu > 0.98f || pv < 0.02f || pv > 0.98f) continue;
+                        float pwy = td.GetInterpolatedHeight(pu, pv);
+                        float psl = td.GetSteepness(pu, pv);
+                        if (pwy < 30.5f || psl > 22.5f) continue;
+                        if (!treeGrid.TryInsert(px, pz, 4.4f)) continue;
+
+                        double r = rng.NextDouble();
+                        int proto = r < 0.40 ? Pick(rng, coniferBotd) : (r < 0.75 ? Pick(rng, pinePool) : (r < 0.88 ? poplarIdx : Pick(rng, sprucePool)));
+                        treeList.Add(BuildTree(treeSpecs, proto, pu, pv, pwy, rng, 0.92f, 1.24f));
+                        rimPlaced++;
+                        made++;
+                    }
+                    if (made >= 2) groveCenters.Add(new Vector2(wx, wz));
                 }
             }
 
@@ -384,7 +441,7 @@ namespace OpenWorldCar.EditorTools
             else if (tz == 3)                    rockPool = new[] { 0, 1, 2, 3, 5, 6, 7, 8, 9 };
             else                                 rockPool = new[] { 0, 4, 5, 6, 9, 10, 12 };
 
-            // Frame the two carved Pine Lake car ramp mouths with landmark flanking boulders!
+            // Frame the two carved Pine Lake car ramp mouths AND break up the upper cliff lip with rugged rock outcrops!
             if (tx == 2 && tz == 2)
             {
                 Vector2[] dirs = { TileWorldGenerator.PineRampSWDir, TileWorldGenerator.PineRampSEDir };
@@ -396,8 +453,8 @@ namespace OpenWorldCar.EditorTools
                     {
                         for (int side = -1; side <= 1; side += 2)
                         {
-                            float bx = TileWorldGenerator.PineLakeCenter.x + dir.x * s + perp.x * (side * 22.5f);
-                            float bz = TileWorldGenerator.PineLakeCenter.y + dir.y * s + perp.y * (side * 22.5f);
+                            float bx = TileWorldGenerator.PineLakeCenter.x + dir.x * s + perp.x * (side * 23.0f);
+                            float bz = TileWorldGenerator.PineLakeCenter.y + dir.y * s + perp.y * (side * 23.0f);
                             float bu = (bx - originX) / 1000f;
                             float bv = (bz - originZ) / 1000f;
                             if (bu < 0.02f || bu > 0.98f || bv < 0.02f || bv > 0.98f) continue;
@@ -410,6 +467,54 @@ namespace OpenWorldCar.EditorTools
                         }
                     }
                 }
+
+                // Rugged boulder outcrops breaking up the smooth oval upper cliff lip (strictly skipping both SW & SE car ramps!)
+                int rimOutcrops = 26;
+                for (int o = 0; o < rimOutcrops; o++)
+                {
+                    float baseAng = ((o + Lerp(0.15f, 0.85f, (float)rng.NextDouble())) / rimOutcrops) * Mathf.PI * 2f;
+                    // Walk outward from lake center until we hit the upper cliff lip (y >= 34 m and slope drops below 28 deg)
+                    float lipR = 212f;
+                    for (float r = 165f; r <= 265f; r += 4f)
+                    {
+                        float txw = TileWorldGenerator.PineLakeCenter.x + Mathf.Cos(baseAng) * r;
+                        float tzw = TileWorldGenerator.PineLakeCenter.y + Mathf.Sin(baseAng) * r * 0.89f;
+                        float ty = td.GetInterpolatedHeight((txw - originX) / 1000f, (tzw - originZ) / 1000f);
+                        if (ty >= 35.5f) { lipR = r + Lerp(2f, 12f, (float)rng.NextDouble()); break; }
+                    }
+                    float ox = TileWorldGenerator.PineLakeCenter.x + Mathf.Cos(baseAng) * lipR;
+                    float oz = TileWorldGenerator.PineLakeCenter.y + Mathf.Sin(baseAng) * lipR * 0.89f;
+                    if (TileWorldGenerator.IsOnPineLakeRamp(ox, oz, 7f)) continue;
+                    float ou = (ox - originX) / 1000f;
+                    float ov = (oz - originZ) / 1000f;
+                    if (ou < 0.02f || ou > 0.98f || ov < 0.02f || ov > 0.98f) continue;
+                    float owy = td.GetInterpolatedHeight(ou, ov);
+                    if (owy < 31.0f || td.GetSteepness(ou, ov) > 33f) continue;
+
+                    int mainIdx = Pick(rng, rockPool);
+                    PlaceRock(rockPrefabs[mainIdx], rockSpecs[mainIdx], td, ox, oz, ou, ov, owy, propsRoot.transform, rockRenderMask, rng, Lerp(1.15f, 1.70f, (float)rng.NextDouble()));
+                    rockCenters.Add(new Vector2(ox, oz));
+                    rockCount++;
+
+                    // 1–3 rugged companion boulders nestled right against the cliff lip
+                    int extra = rng.Next(1, 4);
+                    for (int k = 0; k < extra; k++)
+                    {
+                        float ca = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+                        float cd = Lerp(2.2f, 6.2f, (float)rng.NextDouble());
+                        float cx = ox + Mathf.Cos(ca) * cd;
+                        float cz = oz + Mathf.Sin(ca) * cd;
+                        if (TileWorldGenerator.IsOnPineLakeRamp(cx, cz, 5f)) continue;
+                        float cu = (cx - originX) / 1000f;
+                        float cv = (cz - originZ) / 1000f;
+                        if (cu < 0.02f || cu > 0.98f || cv < 0.02f || cv > 0.98f) continue;
+                        float cwy = td.GetInterpolatedHeight(cu, cv);
+                        if (cwy < 28.0f || td.GetSteepness(cu, cv) > 36f) continue;
+                        int cIdx = Pick(rng, rockPool);
+                        PlaceRock(rockPrefabs[cIdx], rockSpecs[cIdx], td, cx, cz, cu, cv, cwy, propsRoot.transform, rockRenderMask, rng, Lerp(0.62f, 1.10f, (float)rng.NextDouble()));
+                        rockCount++;
+                    }
+                }
             }
 
             int rAttempts = 0;
@@ -417,7 +522,7 @@ namespace OpenWorldCar.EditorTools
             {
                 rAttempts++;
                 float wx, wz;
-                // Anchor ~40% of rocks near groves in lush biomes; scatter boldly across canyon washes, mesa bases & desert floor!
+                // Anchor ~40% of rocks near groves in lush biomes; scatter boldly across canyon midground sand flats, washes & mesa aprons!
                 if (tx != 3 && tz != 3 && groveCenters.Count > 0 && rng.NextDouble() < 0.45)
                 {
                     var gc = groveCenters[rng.Next(groveCenters.Count)];
@@ -435,23 +540,23 @@ namespace OpenWorldCar.EditorTools
                 float u = (wx - originX) / 1000f;
                 float v = (wz - originZ) / 1000f;
                 if (u < 0.02f || u > 0.98f || v < 0.02f || v > 0.98f || IsHighwayCorridor(wx, wz)) continue;
-                if (tx == 2 && tz == 2 && TileWorldGenerator.IsOnPineLakeRamp(wx, wz, 2f)) continue;
+                if (tx == 2 && tz == 2 && TileWorldGenerator.IsOnPineLakeRamp(wx, wz, 3f)) continue;
                 float wy = td.GetInterpolatedHeight(u, v);
                 float slope = td.GetSteepness(u, v);
                 if (wy < localWaterY + 0.5f || slope > 38f) continue;
 
-                // In East Red-Rock Canyon, cluster boulders across mesa bases, scree slopes AND dry desert floor outcrops
-                if (tx == 3 && slope < 6f && wy < 28f && rng.NextDouble() > 0.62) continue;
-                if (!propGrid.TryInsert(wx, wz, tx == 3 ? 11.5f : 13f)) continue;
+                // In East Red-Rock Canyon, populate BOTH mesa scree aprons AND wide midground sand flats (keeping 38 m highway corridors clear!)
+                if (tx == 3 && slope < 4f && wy < 25f && rng.NextDouble() > 0.78) continue;
+                if (!propGrid.TryInsert(wx, wz, tx == 3 ? 10.5f : 13f)) continue;
 
                 int rIdx = Pick(rng, rockPool);
-                float mainScale = tx == 3 ? Lerp(1.10f, 1.65f, (float)rng.NextDouble()) : Lerp(0.85f, 1.25f, (float)rng.NextDouble());
+                float mainScale = tx == 3 ? Lerp(1.05f, 1.68f, (float)rng.NextDouble()) : Lerp(0.85f, 1.25f, (float)rng.NextDouble());
                 PlaceRock(rockPrefabs[rIdx], rockSpecs[rIdx], td, wx, wz, u, v, wy, propsRoot.transform, rockRenderMask, rng, mainScale);
                 rockCenters.Add(new Vector2(wx, wz));
                 rockCount++;
 
-                // Build bold 2–4 boulder outcrop/stack around main rock!
-                int companions = tx == 3 ? rng.Next(2, 5) : rng.Next(1, 3);
+                // Build bold 3–5 desert scree / boulder piles in Canyon (1–2 in other biomes)!
+                int companions = tx == 3 ? rng.Next(3, 6) : rng.Next(1, 3);
                 for (int k = 0; k < companions && rockCount < targetRocks; k++)
                 {
                     float ca = (float)(rng.NextDouble() * Mathf.PI * 2.0);
@@ -672,7 +777,7 @@ namespace OpenWorldCar.EditorTools
             if (tx == 0 && tz == 1) return 1050; // Deep West Rainforest
             if (tx == 0 && tz == 2) return 860;  // NW Rainforest/Spur
             if (tx == 0 && tz == 0) return 760;  // SW Rainforest + Coastal Palm Coves
-            if (tx == 2 && tz == 2) return 820;  // Pine Lake lush forested rim
+            if (tx == 2 && tz == 2) return 1000; // Pine Lake: lush rim conifers/pines/poplars crowning the cliff bowl
             if (tx == 1 && tz == 2) return 680;  // North Headwaters timberline
             if (tz == 3)            return 520;  // Alpine Row 3 (4 tiles = 2,080 timberline conifers)
             if (tx == 2 && tz == 1) return 620;  // Rolling Race Meadows bold grove islands
@@ -686,9 +791,9 @@ namespace OpenWorldCar.EditorTools
 
         static int GetTargetRockCount(int tx, int tz)
         {
-            if (tx == 3 && tz <= 2) return 170; // Bold dry Red-Rock Canyon boulder landmarks, outcrops & scree!
+            if (tx == 3 && tz <= 2) return 235; // Rich dry Red-Rock Canyon scree aprons, midground boulder piles & outcrops!
             if (tz == 3)            return 72;  // Alpine cliff scree
-            if (tx == 2 && tz == 2) return 86;  // Pine Lake ramp-mouth landmarks & shore boulders
+            if (tx == 2 && tz == 2) return 145; // Pine Lake rugged cliff-lip outcrops + ramp-mouth landmarks & shore boulders
             if (tx == 0)            return 72;  // Rainforest mossy outcrops
             if (tz == 0)            return 70;  // Coastal headland & delta rocks
             return 60;
@@ -697,8 +802,8 @@ namespace OpenWorldCar.EditorTools
         static int GetTargetShrubCount(int tx, int tz)
         {
             if (tx == 0)            return 140; // Lush rainforest understory skirts
-            if (tx == 2 && tz == 2) return 110; // Pine Lake wooded shore skirts
-            if (tx == 3 && tz <= 2) return 135; // Dry BushDry_A & Heather_A tucked around canyon boulders & cliff bases
+            if (tx == 2 && tz == 2) return 120; // Pine Lake wooded rim skirts
+            if (tx == 3 && tz <= 2) return 185; // Dry BushDry_A & Heather_A tucked tightly around canyon boulders & scree bases
             if (tz == 0)            return 105; // Coastal & delta foreground scrub/ferns
             if (tx == 2 && tz == 1) return 90;  // Meadow grove skirts
             return 65;
@@ -822,31 +927,8 @@ namespace OpenWorldCar.EditorTools
             float pivotY = groundY - (spec.MinY + spec.Height * embed) * sy;
             inst.transform.position = new Vector3(wx, pivotY, wz);
 
-            float visibleHeight = spec.Height * (1f - embed) * sy;
-            if (visibleHeight < 0.75f)
-            {
-                foreach (var col in inst.GetComponentsInChildren<Collider>(true))
-                    col.enabled = false;
-                return;
-            }
-
-            if (spec.StripMeshCollider)
-            {
-                foreach (var col in inst.GetComponentsInChildren<Collider>(true))
-                    Object.DestroyImmediate(col);
-                // Place a tight 20%-inset BoxCollider directly on the MeshFilter GameObject so it inherits exact FBX rotation & scale (0.00 m overhang!)
-                if (spec.AddPrimitiveColliderIfLarge && visibleHeight >= 0.85f)
-                {
-                    var mf = inst.GetComponentInChildren<MeshFilter>();
-                    if (mf != null && mf.sharedMesh != null)
-                    {
-                        var mb = mf.sharedMesh.bounds;
-                        var bc = mf.gameObject.AddComponent<BoxCollider>();
-                        bc.center = mb.center;
-                        bc.size = mb.size * 0.78f;
-                    }
-                }
-            }
+            // Unified real-world rock collider rule (pebbles <0.35m high AND <1.10m wide passable; wide slabs convex MeshCollider; boulders tight 20%-inset BoxCollider)
+            TerrainRockGenerator.ConfigureRockCollider(inst, td, groundY, spec.StripMeshCollider);
         }
 
         static void SetStaticRecursive(GameObject go, StaticEditorFlags flags)

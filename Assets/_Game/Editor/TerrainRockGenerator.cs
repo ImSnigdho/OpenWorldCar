@@ -51,7 +51,7 @@ namespace OpenWorldCar.EditorTools
             new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_01.prefab",           Height = 1.70f, MinY = -0.01f, MinScale = 0.75f, MaxScale = 1.45f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = true },
             new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_01_GreenMoss.prefab", Height = 1.70f, MinY = -0.01f, MinScale = 0.80f, MaxScale = 1.60f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = true },
             new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_02_GreenMoss.prefab", Height = 2.61f, MinY = -0.04f, MinScale = 0.70f, MaxScale = 1.35f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = true },
-            new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_03_GreenMoss.prefab", Height = 0.89f, MinY = -0.18f, MinScale = 0.75f, MaxScale = 1.40f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = false },
+            new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_03_GreenMoss.prefab", Height = 0.89f, MinY = -0.18f, MinScale = 0.75f, MaxScale = 1.40f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = true },
             new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_04_GreenMoss.prefab", Height = 3.13f, MinY = -0.18f, MinScale = 0.65f, MaxScale = 1.25f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = true },
             new RockSpec { Path = "Assets/Pizza&Games/Realistic Rocks/Prefabs/SM_LittleRock_05_GreenMoss.prefab", Height = 3.39f, MinY = -0.07f, MinScale = 0.62f, MaxScale = 1.20f, StripMeshCollider = true, AddPrimitiveColliderIfLarge = true },
         };
@@ -398,29 +398,257 @@ namespace OpenWorldCar.EditorTools
             float pivotY = groundY - (spec.MinY + spec.Height * embedFrac) * sy;
             inst.transform.position = new Vector3(wx, pivotY, wz);
 
-            // Disable colliders on tiny sunken accent stones (< 0.75 m visible above ground) so cars don't snag invisible curbs
-            float visibleHeight = spec.Height * (1f - embedFrac) * sy;
-            if (visibleHeight < 0.75f)
+            // Unified real-world collider rule (pebbles <0.35m high AND <1.10m wide passable; wide slabs get convex MeshCollider; boulders get tight 20%-inset BoxCollider)
+            ConfigureRockCollider(inst, td, groundY, spec.StripMeshCollider);
+        }
+
+        /// <summary>
+        /// Applies the unified mobile-friendly rock collider policy to a placed rock instance:
+        /// - Tiny flat pebbles ONLY (exposedH &lt; 0.35 m AND maxXZ &lt; 1.10 m): colliders disabled/removed.
+        /// - Wide low sloped boulder slabs (maxXZ &gt;= 2.2 m AND exposedH / maxXZ &lt; 0.38): lightweight convex MeshCollider on lowest-tri mesh.
+        /// - Blocky/rounded boulders: tight 20%-inset BoxCollider on MeshFilter (for StripMeshCollider packs) or enabled native BoxColliders.
+        /// Returns: 0 = pebble (no collider), 1 = BoxCollider(s), 2 = convex MeshCollider.
+        /// </summary>
+        public static int ConfigureRockCollider(GameObject inst, TerrainData td, float groundY, bool stripNativeMeshCollider)
+        {
+            if (inst == null) return 0;
+
+            // Measure actual world-space visible bounds of all enabled non-particle Renderers
+            var rends = inst.GetComponentsInChildren<Renderer>(false);
+            Bounds? vb = null;
+            for (int i = 0; i < rends.Length; i++)
+            {
+                var r = rends[i];
+                if (r == null || !r.enabled || r is ParticleSystemRenderer) continue;
+                if (vb == null) vb = r.bounds;
+                else { var b = vb.Value; b.Encapsulate(r.bounds); vb = b; }
+            }
+
+            float exposedH = vb.HasValue ? (vb.Value.max.y - groundY) : 0f;
+            float maxXZ = vb.HasValue ? Mathf.Max(vb.Value.size.x, vb.Value.size.z) : 0f;
+
+            // Tiny flat pebbles ONLY: leave passable so wheels roll smoothly over ankle-high pebbles
+            if (exposedH < 0.35f && maxXZ < 1.10f)
             {
                 foreach (var col in inst.GetComponentsInChildren<Collider>(true))
-                    col.enabled = false;
-                return;
+                {
+                    if (stripNativeMeshCollider) Object.DestroyImmediate(col);
+                    else col.enabled = false;
+                }
+                return 0;
             }
 
-            // Strip heavy MeshColliders on Pizza&Games rocks; add lightweight SphereCollider only on medium/large boulders
-            if (spec.StripMeshCollider)
-            {
-                foreach (var mc in inst.GetComponentsInChildren<MeshCollider>(true))
-                    Object.DestroyImmediate(mc);
+            // Check if this is a wide, low sloped boulder slab (e.g. SM_LittleRock_03_GreenMoss 9m x 6m x 0.9m)
+            bool isWideSlopedSlab = (maxXZ >= 2.20f && (exposedH / Mathf.Max(0.01f, maxXZ)) < 0.38f);
 
-                float worldH = spec.Height * sy;
-                if (spec.AddPrimitiveColliderIfLarge && worldH >= 1.4f)
+            if (stripNativeMeshCollider)
+            {
+                foreach (var col in inst.GetComponentsInChildren<Collider>(true))
+                    Object.DestroyImmediate(col);
+
+                MeshFilter bestMf = FindBestColliderMeshFilter(inst);
+                if (bestMf == null || bestMf.sharedMesh == null) return 0;
+
+                if (isWideSlopedSlab)
                 {
-                    var sc = inst.AddComponent<SphereCollider>();
-                    sc.center = new Vector3(0f, spec.MinY + spec.Height * 0.45f, 0f);
-                    sc.radius = Mathf.Max(0.45f, spec.Height * 0.38f);
+                    var mc = bestMf.gameObject.AddComponent<MeshCollider>();
+                    mc.sharedMesh = bestMf.sharedMesh;
+                    mc.convex = true;
+                    return 2;
+                }
+                else
+                {
+                    var mb = bestMf.sharedMesh.bounds;
+                    var bc = bestMf.gameObject.AddComponent<BoxCollider>();
+                    bc.center = mb.center;
+                    bc.size = mb.size * 0.80f;
+                    return 1;
                 }
             }
+            else
+            {
+                // Native prefab primitive colliders (RockFREE, Rock 1/2/3/8/10): ensure enabled & solid!
+                var cols = inst.GetComponentsInChildren<Collider>(true);
+                int enabledCount = 0;
+                for (int i = 0; i < cols.Length; i++)
+                {
+                    if (cols[i] == null) continue;
+                    cols[i].enabled = true;
+                    enabledCount++;
+                }
+                if (enabledCount > 0) return 1;
+
+                // Fallback if a rock prefab shipped without any collider at all
+                MeshFilter bestMf = FindBestColliderMeshFilter(inst);
+                if (bestMf == null || bestMf.sharedMesh == null) return 0;
+                if (isWideSlopedSlab)
+                {
+                    var mc = bestMf.gameObject.AddComponent<MeshCollider>();
+                    mc.sharedMesh = bestMf.sharedMesh;
+                    mc.convex = true;
+                    return 2;
+                }
+                var mb = bestMf.sharedMesh.bounds;
+                var bc = bestMf.gameObject.AddComponent<BoxCollider>();
+                bc.center = mb.center;
+                bc.size = mb.size * 0.80f;
+                return 1;
+            }
+        }
+
+        static MeshFilter FindBestColliderMeshFilter(GameObject inst)
+        {
+            // Prefer lowest-triangle active/valid MeshFilter (e.g. LOD1/LOD2 on multi-LOD packs, or single mesh on Pizza&Games)
+            var mfs = inst.GetComponentsInChildren<MeshFilter>(true);
+            MeshFilter best = null;
+            int bestTris = int.MaxValue;
+            for (int i = 0; i < mfs.Length; i++)
+            {
+                var mf = mfs[i];
+                if (mf == null || mf.sharedMesh == null) continue;
+                int tris = mf.sharedMesh.triangles.Length / 3;
+                if (tris < 12) continue; // skip billboard cards
+                if (tris < bestTris)
+                {
+                    bestTris = tris;
+                    best = mf;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Audits and upgrades ALL placed rocks & CrackedTree logs across MainTerrain (WorldRocks, JungleMidstory)
+        /// and all 15 outer tile scenes (TileProps_*) in-place without changing heights, trees, water, or prop positions!
+        /// </summary>
+        [MenuItem("Tools/OpenWorldCar/Fix All 16-Scene Rock Colliders")]
+        public static void FixAll16ScenesRockCollidersMenu()
+        {
+            Debug.Log(FixAll16ScenesRockColliders());
+        }
+
+        public static string FixAll16ScenesRockColliders()
+        {
+            var sb = new System.Text.StringBuilder();
+            TileWorldGenerator.UnloadOuterTiles();
+
+            int mainAddedOrFixed = 0, mainBox = 0, mainConvex = 0, mainPebbles = 0, mainLogsFixed = 0;
+            int outerAddedOrFixed = 0, outerBox = 0, outerConvex = 0, outerPebbles = 0, outerLogsFixed = 0;
+
+            void ProcessPropRoot(GameObject root, Terrain terrain, bool isMain, ref int addedOrFixed, ref int boxCnt, ref int convexCnt, ref int pebbleCnt, ref int logCnt)
+            {
+                if (root == null || terrain == null) return;
+                var td = terrain.terrainData;
+                var items = new List<Transform>();
+                for (int g = 0; g < root.transform.childCount; g++)
+                {
+                    var ch = root.transform.GetChild(g);
+                    if (ch.GetComponent<MeshFilter>() != null || ch.GetComponent<LODGroup>() != null || ch.GetComponent<Collider>() != null ||
+                        PrefabUtility.IsAnyPrefabInstanceRoot(ch.gameObject))
+                    {
+                        items.Add(ch);
+                    }
+                    else
+                    {
+                        for (int c = 0; c < ch.childCount; c++)
+                            items.Add(ch.GetChild(c));
+                    }
+                }
+
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var tr = items[i];
+                    if (tr == null) continue;
+                    string n = tr.name;
+                    string nl = n.ToLowerInvariant();
+
+                    // Skip shrubs/bushes/ferns/heather/plants/palms (must stay at 0 colliders!)
+                    if (nl.Contains("bush") || nl.Contains("fern") || nl.Contains("heather") || nl.Contains("plant") || nl.Contains("grass") || nl.Contains("palm"))
+                        continue;
+
+                    // CrackedTree logs/stumps: ensure active CapsuleCollider (no MeshCollider)
+                    if (nl.Contains("cracked"))
+                    {
+                        bool hadActive = false;
+                        foreach (var c in tr.GetComponentsInChildren<Collider>(true))
+                            if (c.enabled && !(c is MeshCollider)) hadActive = true;
+                        if (!hadActive)
+                        {
+                            foreach (var mc in tr.GetComponentsInChildren<MeshCollider>(true))
+                                Object.DestroyImmediate(mc);
+                            var cap = tr.GetComponent<CapsuleCollider>();
+                            if (cap == null) cap = tr.gameObject.AddComponent<CapsuleCollider>();
+                            cap.enabled = true;
+                            logCnt++;
+                        }
+                        continue;
+                    }
+
+                    // Rocks / boulders
+                    if (!nl.Contains("rock")) continue;
+
+                    bool hadEnabledBefore = false;
+                    foreach (var c in tr.GetComponentsInChildren<Collider>(false))
+                        if (c != null && c.enabled) { hadEnabledBefore = true; break; }
+
+                    bool stripNative = nl.Contains("sm_littlerock");
+                    var rends = tr.GetComponentsInChildren<Renderer>(false);
+                    Bounds? vb = null;
+                    for (int r = 0; r < rends.Length; r++)
+                    {
+                        if (rends[r] == null || !rends[r].enabled || rends[r] is ParticleSystemRenderer) continue;
+                        if (vb == null) vb = rends[r].bounds; else { var b = vb.Value; b.Encapsulate(rends[r].bounds); vb = b; }
+                    }
+                    Vector3 samplePos = vb.HasValue ? vb.Value.center : tr.position;
+                    float gY = terrain.SampleHeight(samplePos) + terrain.transform.position.y;
+
+                    int mode = ConfigureRockCollider(tr.gameObject, td, gY, stripNative);
+                    if (mode == 0) pebbleCnt++;
+                    else if (mode == 1) { boxCnt++; if (!hadEnabledBefore) addedOrFixed++; }
+                    else if (mode == 2) { convexCnt++; if (!hadEnabledBefore) addedOrFixed++; }
+                }
+            }
+
+            // 1. MainTerrain (WorldRocks & JungleMidstory)
+            var mainT = FindTarget();
+            if (mainT != null)
+            {
+                ProcessPropRoot(GameObject.Find(RootName), mainT, true, ref mainAddedOrFixed, ref mainBox, ref mainConvex, ref mainPebbles, ref mainLogsFixed);
+                ProcessPropRoot(GameObject.Find(JungleLayerGenerator.MidstoryRootName), mainT, true, ref mainAddedOrFixed, ref mainBox, ref mainConvex, ref mainPebbles, ref mainLogsFixed);
+                var sc = mainT.gameObject.scene;
+                EditorSceneManager.MarkSceneDirty(sc);
+                EditorSceneManager.SaveScene(sc);
+            }
+
+            // 2. All 15 outer Tile_X_Z scenes (TileProps_*)
+            for (int tx = 0; tx < TileWorldGenerator.GridSize; tx++)
+            for (int tz = 0; tz < TileWorldGenerator.GridSize; tz++)
+            {
+                if (tx == 1 && tz == 1) continue;
+                string scenePath = TileWorldGenerator.GetTileScenePath(tx, tz);
+                var sc = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
+                Terrain tileT = null;
+                GameObject propsRoot = null;
+                foreach (var root in sc.GetRootGameObjects())
+                {
+                    if (tileT == null) tileT = root.GetComponent<Terrain>();
+                    if (root.name == $"TileProps_{tx}_{tz}") propsRoot = root;
+                }
+                if (tileT != null && propsRoot != null)
+                {
+                    ProcessPropRoot(propsRoot, tileT, false, ref outerAddedOrFixed, ref outerBox, ref outerConvex, ref outerPebbles, ref outerLogsFixed);
+                    EditorSceneManager.MarkSceneDirty(sc);
+                    EditorSceneManager.SaveScene(sc);
+                }
+                EditorSceneManager.CloseScene(sc, removeScene: true);
+            }
+
+            AssetDatabase.SaveAssets();
+            sb.AppendLine("=== 16-SCENE ROCK & LOG COLLIDER FIX COMPLETE ===");
+            sb.AppendLine($"MainTerrain: newlySolidified={mainAddedOrFixed} (total Box={mainBox}, ConvexSlab={mainConvex}, PassablePebbles={mainPebbles}, LogsFixed={mainLogsFixed})");
+            sb.AppendLine($"15 Outer Tiles: newlySolidified={outerAddedOrFixed} (total Box={outerBox}, ConvexSlab={outerConvex}, PassablePebbles={outerPebbles}, LogsFixed={outerLogsFixed})");
+            sb.AppendLine($"Grand Total: newlySolidified={mainAddedOrFixed + outerAddedOrFixed}, SolidRocks={mainBox + mainConvex + outerBox + outerConvex} (Box={mainBox + outerBox}, ConvexSlabs={mainConvex + outerConvex}), TinyPassablePebbles={mainPebbles + outerPebbles}");
+            return sb.ToString();
         }
 
         static void SetStaticRecursive(GameObject go, StaticEditorFlags flags)

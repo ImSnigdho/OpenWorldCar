@@ -63,6 +63,15 @@ namespace OpenWorldCar.EditorTools
 
         public static string PopulateAllOuterTileDetails(int seed = DefaultSeed)
         {
+            var coords = new List<(int, int)>(15);
+            for (int tx = 0; tx < TileWorldGenerator.GridSize; tx++)
+            for (int tz = 0; tz < TileWorldGenerator.GridSize; tz++)
+                if (!(tx == 1 && tz == 1)) coords.Add((tx, tz));
+            return PopulateTileDetailSubset(coords.ToArray(), seed);
+        }
+
+        public static string PopulateTileDetailSubset((int tx, int tz)[] coords, int seed = DefaultSeed)
+        {
             var sb = new StringBuilder();
             TileWorldGenerator.UnloadOuterTiles();
 
@@ -70,21 +79,18 @@ namespace OpenWorldCar.EditorTools
             var protos = BuildPrototypes(specs);
             int grandCells = 0;
 
-            sb.AppendLine("=== BLOCK 7 OUTER TILE DETAILS (256x256 / 32, InstanceCountMode, PC 85m/0.72) ===");
-            for (int tx = 0; tx < TileWorldGenerator.GridSize; tx++)
+            sb.AppendLine($"=== BLOCK 7 OUTER TILE DETAILS ({coords.Length} Tile(s), 256x256 / 32, InstanceCountMode) ===");
+            foreach (var (tx, tz) in coords)
             {
-                for (int tz = 0; tz < TileWorldGenerator.GridSize; tz++)
-                {
-                    if (tx == 1 && tz == 1) continue;
-                    int tileSeed = seed + tx * 541 + tz * 223;
-                    string info = PopulateSingleTile(tx, tz, tileSeed, protos, out int paintedCells);
-                    grandCells += paintedCells;
-                    sb.AppendLine(info);
-                }
+                if (tx == 1 && tz == 1) continue;
+                int tileSeed = seed + tx * 541 + tz * 223;
+                string info = PopulateSingleTile(tx, tz, tileSeed, protos, out int paintedCells);
+                grandCells += paintedCells;
+                sb.AppendLine(info);
             }
 
             AssetDatabase.SaveAssets();
-            sb.AppendLine($"Total painted detail cells across 15 outer tiles: {grandCells:N0} (MainTerrain untouched).");
+            sb.AppendLine($"Painted detail cells across {coords.Length} tile(s): {grandCells:N0} (MainTerrain untouched).");
             return sb.ToString();
         }
 

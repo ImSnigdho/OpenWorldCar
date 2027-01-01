@@ -146,12 +146,19 @@ namespace OpenWorldCar.EditorTools
         // 1. EAST RED-ROCK CANYON ANTI-BANDING POLISH (Col 3 ONLY)
         // =====================================================================
 
+        public static string RepaintCanyonAlphamapsOnly()
+        {
+            var sb = new StringBuilder();
+            PolishEastCanyonAntiBanding(sb);
+            AssetDatabase.SaveAssets();
+            return sb.ToString();
+        }
+
         static void PolishEastCanyonAntiBanding(StringBuilder sb)
         {
             var redRock = AssetDatabase.LoadAssetAtPath<TerrainLayer>("Assets/_World/Terrain/Layers/Variants/Layer_CanyonRedRock.terrainlayer");
             if (redRock != null)
             {
-                // Larger organic scale + offset removes repeating horizontal rock bands on canyon mesas
                 redRock.tileSize = new Vector2(38f, 38f);
                 redRock.tileOffset = new Vector2(7.3f, 13.7f);
                 redRock.diffuseRemapMax = new Color(0.90f, 0.56f, 0.40f, 1f);
@@ -159,15 +166,14 @@ namespace OpenWorldCar.EditorTools
                 sb.AppendLine("Updated Layer_CanyonRedRock.terrainlayer: tileSize=(38,38), offset=(7.3,13.7), warm ochre-terracotta tint.");
             }
 
-            // Repaint ONLY Tile_3_0 .. Tile_3_3 alphamaps with multi-octave 2D FBM noise (keeps X=+1500 seam identical to Col 2!)
-            for (int tz = 0; tz < 4; tz++)
+            // Repaint ONLY Tile_3_0 .. Tile_3_2 canyon alphamaps (clean sandstone/red-rock -> sandy desert aprons, ZERO mid-mesa green grass band, X=+1500 seam preserved!)
+            for (int tz = 0; tz < 3; tz++)
             {
                 var td = LoadTileData(3, tz);
                 if (td == null) continue;
                 float tileX = 1500f;
                 float tileZ = -1500f + tz * 1000f;
-                bool isCanyon = (tz <= 2);
-                bool isAlpine = (tz == 3);
+                bool isCanyon = true;
 
                 int aw = td.alphamapWidth;
                 int ah = td.alphamapHeight;
@@ -185,38 +191,27 @@ namespace OpenWorldCar.EditorTools
                         float wy = td.GetInterpolatedHeight(u, v);
                         float slope = td.GetSteepness(u, v);
 
-                        // Multi-octave 2D FBM warp breaks up horizontal elevation/terrace contour bands!
                         float fbmBroad = Fbm(wx * 0.0045f + 19.1f, wz * 0.0045f + 73.4f, 4) - 0.5f;
                         float fbmFine  = Fbm(wx * 0.018f  + 88.2f, wz * 0.018f  + 12.6f, 3) - 0.5f;
                         float patchN   = Fbm(wx * 0.009f  + 41.7f, wz * 0.009f  + 55.3f, 3);
 
                         // Strictly zero fade at X=+1500 so Col 2 <-> Col 3 border stays 100% seamless!
-                        float borderFade = SmoothStep(1525f, 1780f, wx + fbmBroad * 95f);
+                        float borderFade = SmoothStep(1525f, 1760f, wx + fbmBroad * 95f);
 
-                        float hJ = wy + fbmBroad * (isCanyon ? 24f : 10f) + fbmFine * 6f;
-                        float sJ = slope + fbmBroad * (isCanyon ? 16f : 7f) + fbmFine * 5f;
+                        float hJ = wy + fbmBroad * 22f + fbmFine * 5.5f;
+                        float sJ = slope + fbmBroad * 14f + fbmFine * 4.5f;
 
-                        float sandW = 1f - SmoothStep(15.2f, 19.8f, wy + fbmFine * 6f);
-                        if (isCanyon)
-                        {
-                            float dryFloor = (1f - SmoothStep(25f, 42f, hJ)) * (0.58f + 0.35f * patchN) * borderFade;
-                            sandW = Mathf.Max(sandW, dryFloor);
-                        }
+                        float sandW = 1f - SmoothStep(15.2f, 19.8f, wy + fbmFine * 5.5f);
+                        float dryFloor = (1f - SmoothStep(22f, 46f, hJ)) * (0.64f + 0.34f * patchN) * borderFade;
+                        sandW = Mathf.Max(sandW, dryFloor);
 
-                        float rockStart = isCanyon ? Mathf.Lerp(20f, 12f, borderFade) : 20f;
-                        float rockFull  = isCanyon ? Mathf.Lerp(34f, 25f, borderFade) : 34f;
+                        float rockStart = Mathf.Lerp(20f, 9.5f, borderFade);
+                        float rockFull  = Mathf.Lerp(34f, 21.0f, borderFade);
                         float rockW = SmoothStep(rockStart, rockFull, sJ);
-                        if (isCanyon)
-                        {
-                            // Organic mottled red-rock exposure across mesa flanks & tops (breaks up horizontal stripes)
-                            float mesaRock = SmoothStep(32f, 62f, hJ) * Mathf.Clamp01(0.55f + (patchN - 0.35f) * 1.15f) * borderFade;
-                            rockW = Mathf.Max(rockW, mesaRock);
-                        }
+                        float mesaRock = SmoothStep(26f, 48f, hJ) * Mathf.Clamp01(0.65f + (patchN - 0.30f) * 0.95f) * borderFade;
+                        rockW = Mathf.Max(rockW, mesaRock);
 
-                        float snowStart = isAlpine ? 82f : 90f;
-                        float snowFull  = isAlpine ? 106f : 114f;
-                        float snowW = SmoothStep(snowStart, snowFull, wy + fbmBroad * 12f) * (1f - SmoothStep(36f, 45f, sJ) * 0.75f);
-                        if (isCanyon) snowW *= 0.20f;
+                        float snowW = SmoothStep(90f, 114f, wy + fbmBroad * 12f) * (1f - SmoothStep(36f, 45f, sJ) * 0.75f) * 0.15f;
 
                         float others = sandW + rockW + snowW;
                         float grassW;
@@ -231,6 +226,16 @@ namespace OpenWorldCar.EditorTools
                             grassW = 1f - others;
                         }
 
+                        // Strip leftover horizontal green grass band on canyon mesas & blend cleanly between red-rock and sandy apron
+                        if (isCanyon && borderFade > 0.001f && grassW > 0f)
+                        {
+                            float stripped = grassW * borderFade * 0.94f;
+                            grassW -= stripped;
+                            float rockShare = Mathf.Clamp01(SmoothStep(26f, 40f, hJ) * 0.65f + SmoothStep(7f, 17f, sJ) * 0.35f);
+                            rockW += stripped * rockShare;
+                            sandW += stripped * (1f - rockShare);
+                        }
+
                         alpha[zi, xi, 0] = grassW;
                         alpha[zi, xi, 1] = sandW;
                         alpha[zi, xi, 2] = rockW;
@@ -240,7 +245,7 @@ namespace OpenWorldCar.EditorTools
                 td.SetAlphamaps(0, 0, alpha);
                 EditorUtility.SetDirty(td);
             }
-            sb.AppendLine("Repainted Col 3 (Tile_3_0..Tile_3_3) alphamaps with 2D FBM anti-banding (X=+1500 seam preserved).");
+            sb.AppendLine("Repainted East Red-Rock Canyon (Tile_3_0..Tile_3_2) alphamaps: removed mid-mesa green grass stripe (X=+1500 seam preserved).");
         }
 
         // =====================================================================

@@ -573,35 +573,34 @@ namespace OpenWorldCar.EditorTools
                     float hJ = wy + fbmBroad * (isCanyon ? 22f : 9f) + fbmFine * 5f;
                     float sJ = slope + fbmBroad * (isCanyon ? 15f : 7f) + fbmFine * 4f;
 
-                    // Channel 1: Sand (beaches, riverbeds, Pine Lake sandy ramp mini-beaches, dry canyon washes)
+                    // Channel 1: Sand (beaches, riverbeds, Pine Lake sandy ramp mini-beaches, dry canyon washes & aprons)
                     float sandThresh = isPineLake ? 21.2f : 19.8f;
                     float sandW = 1f - SmoothStep(sandThresh - 4.4f, sandThresh, wy + fbmFine * 5f);
                     if (isPineLake && IsOnPineLakeRamp(wx, wz, 4f) && wy < 36.5f)
                     {
-                        // Subtle sandy/gravel road track climbing the 2 carved ramp passes
                         float rampTrack = (1f - SmoothStep(20.5f, 35.5f, wy)) * 0.65f + 0.18f;
                         sandW = Mathf.Max(sandW, Mathf.Clamp01(rampTrack));
                     }
                     float canyonColorFade = SmoothStep(1525f, 1760f, wx + fbmBroad * 95f);
                     if (isCanyon)
                     {
-                        float dryWash = (1f - SmoothStep(25f, 42f, hJ)) * (0.45f + 0.45f * patchN) * canyonColorFade;
+                        // Smooth sandy desert floor & lower mesa aprons (no mid-mesa grass gap!)
+                        float dryWash = (1f - SmoothStep(22f, 46f, hJ)) * (0.62f + 0.34f * patchN) * canyonColorFade;
                         sandW = Mathf.Max(sandW, dryWash);
                     }
                     else if (tx == 2 && tz <= 1)
                     {
-                        // Subtle dry sandy patches transitioning east toward Canyon
                         float eastDust = SmoothStep(1100f, 1500f, wx + fbmBroad * 120f) * SmoothStep(0.50f, 0.80f, patchN) * 0.35f;
                         sandW = Mathf.Max(sandW, eastDust);
                     }
 
                     // Channel 2: Rock (steep slopes, Pine Lake cliff bowl walls, canyon red-rock mesas & scree)
-                    float rockStart = isCanyon ? Mathf.Lerp(20f, 12f, canyonColorFade) : (isPineLake ? 17.5f : 20f);
-                    float rockFull  = isCanyon ? Mathf.Lerp(34f, 25f, canyonColorFade) : (isPineLake ? 28.5f : 34f);
+                    float rockStart = isCanyon ? Mathf.Lerp(20f, 9.5f, canyonColorFade) : (isPineLake ? 17.5f : 20f);
+                    float rockFull  = isCanyon ? Mathf.Lerp(34f, 21.0f, canyonColorFade) : (isPineLake ? 28.5f : 34f);
                     float rockW = SmoothStep(rockStart, rockFull, sJ);
                     if (isCanyon)
                     {
-                        float mesaRock = SmoothStep(32f, 60f, hJ) * Mathf.Clamp01(0.55f + (patchN - 0.35f) * 1.15f) * canyonColorFade;
+                        float mesaRock = SmoothStep(26f, 48f, hJ) * Mathf.Clamp01(0.65f + (patchN - 0.30f) * 0.95f) * canyonColorFade;
                         rockW = Mathf.Max(rockW, mesaRock);
                     }
 
@@ -622,6 +621,17 @@ namespace OpenWorldCar.EditorTools
                     else
                     {
                         grassW = 1f - others;
+                    }
+
+                    // Eliminate horizontal green grass band halfway up East Red-Rock Canyon mesas (keep X=+1500 seam smooth!)
+                    if (isCanyon && canyonColorFade > 0.001f && grassW > 0f)
+                    {
+                        float stripped = grassW * canyonColorFade * 0.94f;
+                        grassW -= stripped;
+                        float rockShare = SmoothStep(26f, 40f, hJ) * 0.65f + SmoothStep(7f, 17f, sJ) * 0.35f;
+                        rockShare = Mathf.Clamp01(rockShare);
+                        rockW += stripped * rockShare;
+                        sandW += stripped * (1f - rockShare);
                     }
 
                     alpha[zi, xi, 0] = grassW;
